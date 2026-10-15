@@ -23,6 +23,7 @@ from typing import List, Mapping, Optional
 
 from fabricpc.bench.registry import BenchmarkRow
 from fabricpc.bench.runner import TrialResult, seed_for_trial
+from fabricpc.bench.settings import setting_value
 
 _STDERR_KEPT = 4000  # characters from the end of a dead child's stderr
 
@@ -63,7 +64,7 @@ def child_command(
     if max_train_steps is not None:
         cmd += ["--max-train-steps", str(max_train_steps)]
     for name, value in (settings or {}).items():
-        cmd += ["--set", f"{name}={float(value)!r}"]
+        cmd += ["--set", f"{name}={setting_value(name, value)!r}"]
     return cmd
 
 

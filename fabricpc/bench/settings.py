@@ -27,6 +27,11 @@ SOLVER_SETTINGS = ("eta_infer", "infer_steps")
 SETTINGS = ("lr_scale",) + SOLVER_SETTINGS
 
 
+def setting_value(name: str, value) -> float:
+    """A setting as stored: infer_steps a whole number, the rest floats."""
+    return int(float(value)) if name == "infer_steps" else float(value)
+
+
 def with_solver_settings(structure, changes: Mapping[str, float]):
     """The graph with its settling solver rebuilt with ``changes``.
 
@@ -44,7 +49,7 @@ def with_solver_settings(structure, changes: Mapping[str, float]):
         raise ValueError(f"{type(inference).__name__} has no setting {missing}")
     config = dict(inference.config)
     for name, value in changes.items():
-        config[name] = int(value) if name == "infer_steps" else float(value)
+        config[name] = setting_value(name, value)
     rebuilt = type(inference)(**config)
     return structure._replace(config={**structure.config, "inference": rebuilt})
 
@@ -91,7 +96,10 @@ def apply_settings(row: BenchmarkRow, settings: Mapping[str, float]) -> Benchmar
         row,
         model_factory=model_factory,
         optimizer_factory=optimizer_factory,
-        settings={**row.settings, **{k: float(v) for k, v in settings.items()}},
+        settings={
+            **row.settings,
+            **{k: setting_value(k, v) for k, v in settings.items()},
+        },
     )
 
 
@@ -118,4 +126,4 @@ def load_settings(path, row_id: str) -> Dict[str, float]:
     data = json.loads(path.read_text())
     if data.get("row") != row_id:
         raise ValueError(f"{path} holds settings for {data.get('row')}, not {row_id}")
-    return {k: float(v) for k, v in data["settings"].items()}
+    return {k: setting_value(k, v) for k, v in data["settings"].items()}

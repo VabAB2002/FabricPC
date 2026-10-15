@@ -273,3 +273,18 @@ def test_tune_never_writes_into_a_folder_of_benchmark_results(
 
     with pytest.raises(ValueError, match="benchmark results"):
         tune_row(registry.ROWS["tiny-mlp-spc"], tmp_path, budget=1, epochs=1)
+
+
+def test_infer_steps_is_kept_as_a_whole_number(tmp_path):
+    # A float 28.0 in the trial file reads as a fractional step count.
+    row = apply_settings(ROWS["mnist-mlp-spc"], {"infer_steps": 28.0, "lr_scale": 2})
+    assert row.settings["infer_steps"] == 28
+    assert type(row.settings["infer_steps"]) is int
+    assert type(row.settings["lr_scale"]) is float
+
+    write_settings(tmp_path / "s.json", "mnist-mlp-spc", {"infer_steps": 28.0})
+    loaded = load_settings(tmp_path / "s.json", "mnist-mlp-spc")
+    assert type(loaded["infer_steps"]) is int
+
+    cmd = child_command(row.id, 0, "out", settings=row.settings)
+    assert "infer_steps=28" in cmd
