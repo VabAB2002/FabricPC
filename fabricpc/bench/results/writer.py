@@ -19,8 +19,8 @@ from typing import List
 
 from fabricpc.bench.run.manifest import SCHEMA_VERSION, trial_files, trial_number
 
-# Columns in the order people read them; metric columns go after "status".
-_LEAD = ["trial", "seed", "status", "num_epochs"]
+# Columns in the order people read them; the schema version leads, and metric columns go after "status".
+_LEAD = ["schema_version", "trial", "seed", "status", "num_epochs"]
 _TAIL = [
     "step_time_ms",
     "compile_time_s",

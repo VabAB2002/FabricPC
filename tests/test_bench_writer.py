@@ -1,4 +1,12 @@
-"""Tests for trials.csv and the ``validate`` check on a results folder."""
+"""Tests for trials.csv and the ``validate`` check on a results folder.
+
+SFR-064 (stamp every result file with a schema version): trial and summary files
+are covered by test_trial_files_carry_the_schema_version, the manifest by the
+manifest tests, and trials.csv by test_trials_csv_carries_the_schema_version
+(TC-U06-1). The comparison, regress, probe and zoo files are covered in
+test_bench_schema_version.py, and ``validate`` reports a file without a version
+(test_a_missing_schema_version_is_reported).
+"""
 
 import csv
 import dataclasses
@@ -65,6 +73,16 @@ def test_trials_csv_has_one_line_per_trial(tmp_path):
     assert float(lines[1]["accuracy"]) == 0.91
     assert lines[0]["peak_memory_bytes"] == "2048"
     assert lines[0]["status"] == "ok"
+
+
+def test_trials_csv_carries_the_schema_version(tmp_path):
+    row_dir = _write_run(tmp_path)
+
+    with open(row_dir / "trials.csv") as f:
+        lines = list(csv.DictReader(f))
+
+    assert len(lines) == 2
+    assert all(int(line["schema_version"]) == SCHEMA_VERSION for line in lines)
 
 
 def test_trials_csv_keeps_failed_trials_with_the_last_error_line(tmp_path):

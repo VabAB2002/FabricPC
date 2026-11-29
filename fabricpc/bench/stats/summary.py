@@ -149,5 +149,6 @@ def compare_rows(results_dir, row_a: str, row_b: str, *, metric: str) -> Contras
         ci95_high=high,
     )
     path = Path(results_dir) / f"compare-{row_a}-vs-{row_b}.json"
-    path.write_text(json.dumps(asdict(contrast), indent=2))
+    data = {"schema_version": SCHEMA_VERSION, **asdict(contrast)}
+    path.write_text(json.dumps(data, indent=2))
     return contrast
