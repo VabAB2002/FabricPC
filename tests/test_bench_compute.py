@@ -1,5 +1,14 @@
 """Tests for the analytic compute count: how many matrix multiplies one
-weight update costs under each algorithm."""
+weight update costs under each algorithm.
+
+SFR-042 (report the theoretical matrix-multiply FLOP count) is covered by
+test_flops_count_every_weight_matrix_times_the_batch (a Linear edge costs
+2 * batch * fan_in * fan_out) and by the conv tests:
+test_fused_conv_pool_nodes_count_the_conv_before_pooling,
+test_plain_and_lean_resnet18_count_the_same_flops and
+test_fused_pool_on_an_odd_map_counts_the_real_conv_size. That a trial reports
+the count is tested in the runner tests.
+"""
 
 import pytest
 
