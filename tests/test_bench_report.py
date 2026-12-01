@@ -339,3 +339,32 @@ def test_paired_comparisons_show_the_interval_of_the_difference(tmp_path):
     text = render(build_report(tmp_path), "md")
     assert "95% CI of diff" in text
     assert "[-0.0270, -0.0188]" in text
+
+
+def test_cli_writes_a_json_report_when_the_out_file_ends_in_json(tmp_path):
+    # SFR-062 (TC-U06-1 / TC-S-062): the report can be written as a JSON file.
+    root = tmp_path / "results"
+    _good_family(root)
+    out = tmp_path / "report.json"
+    assert main(["report", str(root), "--out", str(out)]) == 0
+    data = json.loads(out.read_text())
+    assert data["schema_version"] >= 1
+    assert data["results_root"] == str(root)
+    [family] = data["families"]
+    assert family["family"] == "cifar10-vgg5-fused"
+    rows = {r["id"]: r for r in family["rows"]}
+    assert set(rows) == {
+        "cifar10-vgg5-backprop",
+        "cifar10-vgg5-spc",
+        "cifar10-vgg5-epc",
+    }
+    assert rows["cifar10-vgg5-spc"]["stats"]["accuracy"]["mean"] == 0.8444
+    assert len(family["comparisons"]) == 2
+
+
+def test_json_report_for_a_missing_root_says_so_instead_of_crashing(tmp_path):
+    from fabricpc.bench.results.report import build_json_report
+
+    data = build_json_report(tmp_path / "nope")
+    assert data["families"] == []
+    assert "not found" in data["error"]
