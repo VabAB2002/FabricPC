@@ -40,6 +40,7 @@ from typing import Callable, Optional, Sequence, Tuple
 
 from fabricpc.bench.results.report import run_report
 from fabricpc.bench.results.writer import validate
+from fabricpc.bench.run.manifest import SCHEMA_VERSION
 
 
 @dataclass(frozen=True)
@@ -193,6 +194,7 @@ def run_regress(out, run_row: RunRow, checks: Optional[Sequence[Check]] = None) 
     Path(out, "regress.json").write_text(
         json.dumps(
             {
+                "schema_version": SCHEMA_VERSION,
                 "passed": passed,
                 "checks": [asdict(v) for v in verdicts],
                 "validate_problems": problems,

@@ -36,6 +36,7 @@ from typing import Dict, Optional
 import jax
 
 from fabricpc.bench.definitions import registry
+from fabricpc.bench.run.manifest import SCHEMA_VERSION
 from fabricpc.bench.run.measure import time_steps
 from fabricpc.bench.run.runner import (
     _TIMING_STREAM,
@@ -300,5 +301,5 @@ def write_probe(out_dir, report: Dict[str, object]) -> Path:
     """Save the report as ``probe-<target>.json`` in ``out_dir``."""
     path = Path(out_dir) / f"probe-{report['target']}.json"
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(report, indent=2))
+    path.write_text(json.dumps({"schema_version": SCHEMA_VERSION, **report}, indent=2))
     return path

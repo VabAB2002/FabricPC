@@ -24,7 +24,7 @@ from typing import Optional, Sequence, Tuple
 
 from fabricpc.bench.stats.ci import paired_ci95
 from fabricpc.bench.definitions.registry import BenchmarkRow, Comparison
-from fabricpc.bench.run.manifest import trial_files
+from fabricpc.bench.run.manifest import SCHEMA_VERSION, trial_files
 from fabricpc.bench.run.runner import _TRAINER_ALGORITHM
 from fabricpc.experiments import ExperimentArm, PlannedMultiContrastResults
 from fabricpc.experiments.ab_experiment import TrialResult as ArmTrial
@@ -162,6 +162,7 @@ def compare_family(results_dir, comparison: Comparison, *, metric: str) -> dict:
         metric=metric,
     )
     out = {
+        "schema_version": SCHEMA_VERSION,
         "comparison": comparison.id,
         "metric": metric,
         "seeds": res.seeds,

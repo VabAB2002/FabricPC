@@ -3,7 +3,7 @@
 Layout, one folder per trial plus a small JSON sidecar:
 
     zoo/<row id>/trial<i>/        the Orbax checkpoint of the params
-    zoo/<row id>/trial<i>.json    row id, trial, seed, and the score
+    zoo/<row id>/trial<i>.json    schema version, row id, trial, seed, and the score
 
 Weights are saved with Orbax's StandardCheckpointer, so they load back
 bit-for-bit. Loading needs a template of the same shape, which the row's
@@ -19,6 +19,7 @@ import jax
 import orbax.checkpoint as ocp
 
 from fabricpc.bench.definitions.registry import BenchmarkRow
+from fabricpc.bench.run.manifest import SCHEMA_VERSION
 
 
 def checkpoint_dir(zoo_dir, row_id: str, trial: int) -> Path:
@@ -33,7 +34,12 @@ def save_params(zoo_dir, row: BenchmarkRow, trial: int, params, *, meta: dict) -
     ckptr.save(path.resolve(), params, force=True)
     ckptr.wait_until_finished()
     sidecar = path.with_suffix(".json")
-    sidecar.write_text(json.dumps({"row_id": row.id, "trial": trial, **meta}, indent=2))
+    sidecar.write_text(
+        json.dumps(
+            {"schema_version": SCHEMA_VERSION, "row_id": row.id, "trial": trial, **meta},
+            indent=2,
+        )
+    )
     return path
 
 
