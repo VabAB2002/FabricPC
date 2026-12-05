@@ -1,4 +1,9 @@
-"""Tests for running one benchmark trial."""
+"""Tests for running one benchmark trial.
+
+SFR-042 (report the theoretical matrix-multiply FLOP count): the counter is
+tested in the compute tests; test_trial_result_reports_the_flop_count checks
+that a trial reports the count and writes it to its trial file.
+"""
 
 import json
 
@@ -8,6 +13,9 @@ import pytest
 from fabricpc.bench.definitions.registry import ROWS
 from fabricpc.bench.run.runner import run_trial
 from tests.conftest import ListLoader
+
+# weight matrices for MNIST MLP, 784x256, 256x64, 64x10.
+MLP_WEIGHTS = 784 * 256 + 256 * 64 + 64 * 10
 
 
 def fake_mnist_loaders(key, n_batches=3, batch_size=8):
@@ -89,6 +97,24 @@ def test_trial_result_includes_the_compute_count(tmp_path, rng_key):
 
     on_disk = json.loads((tmp_path / row.id / "trial0.json").read_text())
     assert on_disk["compute"]["matmuls_per_update"] == 123
+
+
+# TC-S-042: the FLOP count (SFR-042)
+def test_trial_result_reports_the_flop_count(tmp_path, rng_key):
+    row = ROWS["mnist-mlp-spc"]
+    loaders = fake_mnist_loaders(rng_key)
+    result = run_trial(
+        row, 0, tmp_path, loaders=loaders, num_epochs=1, warmup_steps=1, timed_steps=2
+    )
+
+    # batches of the fake loader. sPC does 2 * 20 settling passes plus 1.
+    one_pass = 2 * row.batch_size * MLP_WEIGHTS
+    assert result.compute["flops_per_pass"] == one_pass
+    assert result.compute["flops_per_update"] == (2 * 20 + 1) * one_pass
+
+    on_disk = json.loads((tmp_path / row.id / "trial0.json").read_text())
+    assert on_disk["compute"]["flops_per_pass"] == one_pass
+    assert on_disk["compute"]["flops_per_update"] == (2 * 20 + 1) * one_pass
 
 
 def test_trial_can_save_its_trained_params_to_the_zoo(tmp_path, rng_key):
@@ -181,7 +207,7 @@ def test_curve_batches_zero_turns_the_curve_off(tmp_path, rng_key):
 
 
 def test_pc_trials_also_score_the_trained_model_with_a_plain_forward_pass(
-    tmp_path, rng_key
+        tmp_path, rng_key
 ):
     # PC evaluation lets the free output keep settling, which can make it
     # over-confident. So PC rows also report the one-pass score, under
@@ -266,8 +292,8 @@ def test_an_epc_row_can_follow_lambda_max(tmp_path, rng_key):
         assert probe["eta_after"] * probe["lambda_used"] <= 0.2 + 1e-9
     # The final regime is read at the rate the run ended on.
     final_eta = (
-        result.epc_regime["final"]["eta_lambda_max"]
-        / result.epc_regime["final"]["lambda_max"]
+            result.epc_regime["final"]["eta_lambda_max"]
+            / result.epc_regime["final"]["lambda_max"]
     )
     assert final_eta == pytest.approx(summary["eta_final"], rel=1e-5)
 
