@@ -55,6 +55,10 @@ class RowSummary:
     n_ok: int
     n_failed: int
     seeds: List[int]
+    # Good trials whose training blew up (runner: diverged). They are in
+    # the means, as what the method did, and are named here.
+    n_diverged: int = 0
+    diverged_seeds: List[int] = field(default_factory=list)
     metrics: Dict[str, Dict[str, float]] = field(default_factory=dict)
     timing: Dict[str, Dict[str, float]] = field(default_factory=dict)
     compute: Dict[str, float] = field(default_factory=dict)
@@ -196,6 +200,8 @@ def summarize_row(results_dir, row_id: str) -> RowSummary:
         n_ok=len(ok),
         n_failed=failed,
         seeds=[t["seed"] for t in ok],
+        n_diverged=sum(bool(t.get("diverged")) for t in ok),
+        diverged_seeds=[t["seed"] for t in ok if t.get("diverged")],
         metrics=metrics,
         timing=timing,
         compute=ok[0].get("compute", {}),  # same for every trial of a row

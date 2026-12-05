@@ -72,7 +72,12 @@ from fabricpc.bench.manifest import (
 from fabricpc.bench.compare import compare_family
 from fabricpc.bench.refresh import refresh_results
 from fabricpc.bench.registry import COMPARISONS, PRESETS, ROWS
-from fabricpc.bench.runner import finished_trial, run_trial, seed_for_trial
+from fabricpc.bench.runner import (
+    finished_trial,
+    resume_conflicts,
+    run_trial,
+    seed_for_trial,
+)
 from fabricpc.bench.settings import SOLVER_SETTINGS, apply_settings, load_settings
 from fabricpc.bench.summary import MIN_TRIALS, compare_rows, summarize_row
 from fabricpc.bench.writer import validate, write_trials_csv
@@ -341,6 +346,7 @@ def _run_row(
         row,
         seeds=[seed_for_trial(t) for t in range(n_trials)],
         command=command,
+        resume=resume,
     )
     wanted_epochs = epochs if epochs is not None else row.train_config["num_epochs"]
     failed = 0
@@ -353,6 +359,7 @@ def _run_row(
             max_train_steps=max_train_steps,
             max_eval_batches=max_eval_batches,
             settings=row.settings,
+            zoo_dir=zoo,
         ):
             print(f"{row.id} trial {trial}: already done, skipping")
             continue
@@ -373,6 +380,11 @@ def _run_row(
                 f"{row.id} trial {trial}: {shown} step={result.step_time_ms:.2f}ms "
                 f"train={result.train_time_s:.1f}s"
             )
+            if result.diverged:
+                print(
+                    f"{row.id} trial {trial}: DIVERGED ({result.diverged_reason})",
+                    file=sys.stderr,
+                )
         else:
             failed += 1
             print(f"{row.id} trial {trial}: FAILED (see {out})", file=sys.stderr)
@@ -393,6 +405,12 @@ def _run_row(
                 f"{row.id}: {row.metric} {score['mean']:.4f} ± {score['se']:.4f} SE, "
                 f"95% CI [{score['ci95_low']:.4f}, {score['ci95_high']:.4f}] "
                 f"(n={score['n']}), step {summary.timing['step_time_ms']['mean']:.2f}ms"
+            )
+        if summary.n_diverged:
+            print(
+                f"{row.id}: {summary.n_diverged} of {summary.n_ok} seeds diverged "
+                f"(seeds {summary.diverged_seeds}); they are in the mean above",
+                file=sys.stderr,
             )
         _print_pc_likeness(row.id, summary)
         band = summary.band
@@ -784,6 +802,16 @@ def _run_one_row(row, args, command) -> int:
             f"{row.id}: --resume with {n_trials} seeds, but {args.out} already "
             f"has trials {beyond}; resume with --trials {max(beyond) + 1} or "
             "use another --out",
+            file=sys.stderr,
+        )
+        return 2
+    mixed = resume_conflicts(args.out, row.id, n_trials) if args.resume else []
+    if mixed:
+        print(
+            f"{row.id}: --resume would mix two kinds of trials in {args.out}:\n  "
+            + "\n  ".join(mixed)
+            + "\nResume on the same commit and the same kind of device, or "
+            "use another --out. Nothing was changed.",
             file=sys.stderr,
         )
         return 2

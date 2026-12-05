@@ -51,7 +51,13 @@ NOISE_MULTIPLE = 2.0
 MIN_SLOWDOWN = 0.15  # relative
 MIN_SCORE_DROP = 0.005  # absolute, for higher-is-better scores
 MIN_SCORE_WORSE = 0.05  # relative, for lower-is-better scores
-LOWER_IS_BETTER = {"reconstruction_mse", "perplexity", "cross_entropy", "forgetting"}
+LOWER_IS_BETTER = {
+    "reconstruction_mse",
+    "perplexity",
+    "cross_entropy",
+    "forgetting",
+    "forgetting_per_gain",
+}
 
 
 def lower_is_better(metric: str) -> bool:

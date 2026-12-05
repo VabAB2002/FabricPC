@@ -13,7 +13,7 @@ from typing import Dict, List, Optional
 import jax
 
 from fabricpc.bench.compute import count_compute
-from fabricpc.bench.manifest import SCHEMA_VERSION
+from fabricpc.bench.manifest import SCHEMA_VERSION, _git_sha, write_json_atomic
 from fabricpc.bench.diagnostics import diagnose
 from fabricpc.bench.methods import METHODS
 from fabricpc.bench.measure import (
@@ -196,6 +196,34 @@ def _finite_or_none(value):
     return value
 
 
+def device_label() -> str:
+    """The backend and the card a trial runs on, e.g. ``gpu:Tesla T4``."""
+    return f"{jax.default_backend()}:{jax.devices()[0].device_kind}"
+
+
+def _why_diverged(params, metrics: Dict[str, float]) -> Optional[str]:
+    """Why a trained model counts as blown up, or None when it is healthy.
+
+    A model whose weights went NaN still gets a normal-looking accuracy
+    (argmax of NaN picks class 0, so it scores like guessing), which is why
+    the weights themselves are checked and not only the scores.
+    """
+    leaves = jax.tree_util.tree_leaves(params)
+    bad_weights = any(
+        jax.numpy.issubdtype(leaf.dtype, jax.numpy.inexact)
+        and not bool(jax.numpy.all(jax.numpy.isfinite(leaf)))
+        for leaf in leaves
+        if hasattr(leaf, "dtype")
+    )
+    bad_scores = sorted(k for k, v in metrics.items() if not math.isfinite(v))
+    reasons = []
+    if bad_weights:
+        reasons.append("the trained weights are not finite")
+    if bad_scores:
+        reasons.append("not a finite number: " + ", ".join(bad_scores))
+    return "; ".join(reasons) or None
+
+
 def seed_for_trial(trial: int, seed_offset: int = 0) -> int:
     """Same rule as PlannedMultiContrastExperiment, so arms line up."""
     return seed_offset + trial * 1000
@@ -252,6 +280,16 @@ class TrialResult:
     # rate_control only). train_time_s also holds the wait for every batch
     # its callback causes, so compare speed across methods by step_time_ms.
     safety_net_s: Optional[float] = None
+    # The commit and the device (device_label) that made this trial; None in
+    # files written before they were recorded. --resume refuses to add
+    # trials from another commit or card to a folder.
+    git_sha: Optional[str] = None
+    device: Optional[str] = None
+    # True when training blew up: the weights or a score are not finite. The
+    # trial stays "ok" (it is what the method did on this seed) but the
+    # summary counts it and the band does not pass it.
+    diverged: bool = False
+    diverged_reason: Optional[str] = None
     status: str = "ok"
     error: Optional[str] = None
     schema_version: int = SCHEMA_VERSION
@@ -296,6 +334,11 @@ def run_trial(
         num_epochs if num_epochs is not None else row.train_config["num_epochs"]
     )
     requested_epochs = epochs
+    made_by = {"git_sha": _git_sha(), "device": device_label()}
+    if row.curve_summary is not None and not curve_batches:
+        # This row's scores are read from the curve (the continual rows), so
+        # turning the curve off (--fast) would drop every one of them.
+        curve_batches = DEFAULT_CURVE_BATCHES
 
     try:
         # Split the seed exactly as PlannedMultiContrastExperiment does, so a
@@ -436,6 +479,7 @@ def run_trial(
         )
         if row.curve_summary is not None and curve.enabled and curve.points:
             metrics.update(row.curve_summary(curve.points))
+        why_diverged = _why_diverged(trained.params, metrics)
         peak_memory = memory_snapshot().peak_bytes
         regime = None
         if regime_at_init is not None or (settled and not measure):
@@ -503,6 +547,9 @@ def run_trial(
             train_steps_capped=max_train_steps,
             timing_version=TIMING_VERSION if timing else None,
             settings=dict(row.settings) or None,
+            diverged=why_diverged is not None,
+            diverged_reason=why_diverged,
+            **made_by,
         )
     except Exception:  # noqa: BLE001 - a failed trial must still be recorded
         result = TrialResult(
@@ -517,10 +564,10 @@ def run_trial(
             train_steps_capped=max_train_steps,
             status="failed",
             error=traceback.format_exc(),
+            **made_by,
         )
 
-    out_path.parent.mkdir(parents=True, exist_ok=True)
-    out_path.write_text(json.dumps(asdict(result), indent=2))
+    write_json_atomic(out_path, asdict(result))
     return result
 
 
@@ -533,8 +580,12 @@ def finished_trial(
     max_train_steps: Optional[int] = None,
     max_eval_batches: Optional[int] = None,
     settings: Optional[Dict[str, float]] = None,
+    zoo_dir=None,
 ) -> bool:
     """True when ``trial<i>.json`` holds a good result for this run.
+
+    With ``zoo_dir`` (the run saves weights) the trial's saved weights must
+    be there too: a result without them is trained again.
 
     Used by ``--resume``. A failed trial, a missing or broken file, one
     asked for a different number of epochs, or one cut to a different
@@ -549,6 +600,8 @@ def finished_trial(
     except (OSError, ValueError):
         return False
     asked = saved.get("requested_epochs", saved.get("num_epochs"))
+    if zoo_dir is not None and not _checkpoint_there(out_dir, saved):
+        return False
     return (
         saved.get("status") == "ok"
         and asked == float(num_epochs)
@@ -556,3 +609,40 @@ def finished_trial(
         and saved.get("eval_batches_capped") == max_eval_batches
         and (saved.get("settings") or {}) == dict(settings or {})
     )
+
+
+def _checkpoint_there(out_dir, saved: dict) -> bool:
+    """True when the trial's recorded checkpoint folder exists and holds files."""
+    rel = saved.get("checkpoint")
+    if not rel:
+        return False
+    path = Path(out_dir) / rel
+    return path.is_dir() and any(path.iterdir())
+
+
+def resume_conflicts(out_dir, row_id: str, n_trials: int) -> List[str]:
+    """Why this folder's good trials cannot be added to from here.
+
+    One line per good trial that was made by another commit or on another
+    device than this process has. Mixing either in one row makes its mean
+    and its step time describe no single piece of code or card. A trial
+    that recorded neither (an older file) is accepted.
+    """
+    now = {"git_sha": _git_sha(), "device": device_label()}
+    names = {"git_sha": "commit", "device": "device"}
+    problems = []
+    for trial in range(n_trials):
+        path = Path(out_dir) / row_id / f"trial{trial}.json"
+        try:
+            saved = json.loads(path.read_text())
+        except (OSError, ValueError):
+            continue
+        if saved.get("status") != "ok":
+            continue  # it will be trained again anyway
+        for key, name in names.items():
+            was = saved.get(key)
+            if was and now[key] and was != now[key]:
+                problems.append(
+                    f"trial {trial} was made with {name} {was}, this is {now[key]}"
+                )
+    return problems

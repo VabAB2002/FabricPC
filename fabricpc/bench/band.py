@@ -91,6 +91,14 @@ def check_band(row: BenchmarkRow, summary: RowSummary) -> BandVerdict:
     stats = summary.metrics.get(ref.metric)
     if stats is None:
         return replace(base, reason=f"the run did not report {ref.metric}")
+    if summary.n_diverged:
+        return replace(
+            base,
+            status="fail",
+            reason=f"{summary.n_diverged} of {summary.n_ok} seeds diverged "
+            f"(seeds {summary.diverged_seeds})",
+            observed=stats["mean"],
+        )
 
     if not math.isfinite(stats["mean"]):
         return replace(

@@ -153,6 +153,14 @@ If the queue was stopped (you pressed Ctrl-C, the server restarted, the hub kill
 
 Keep the same `--out` folder and the same plan. Changing a job's `epochs` means its old trials no longer count as finished (they trained for a different length), so they are run again.
 
+Resume on the **same commit and the same kind of GPU**. Every trial records both, and a resume that would add trials from another commit or card to a row stops with a message and changes nothing (a row's mean and step time should describe one piece of code on one card). To carry on after a code change or on a different card, use a new `--out`. The row's `manifest.json` keeps describing the first run; each restart is added to its `resumes` list.
+
+With `zoo` on, a finished trial whose saved weights are missing is trained again, so keep the zoo next to the results until the campaign is done.
+
+To stop a hung trial from holding the queue forever, set a time limit per trial, well above the longest trial you expect: `export FABRICPC_BENCH_TRIAL_TIMEOUT_S=14400` (4 hours). A trial that passes it is stopped and recorded as failed; the queue moves on, and the next resume tries it again.
+
+A trial whose training blew up (weights or scores that are not numbers) is kept and marked `diverged`; the run prints `DIVERGED`, the summary counts it, and the row's band does not pass.
+
 ## 10. Bring the results home
 
 The small files (everything but the weights) are a few megabytes. Pack them without the zoo:

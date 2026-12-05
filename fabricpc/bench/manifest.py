@@ -42,7 +42,11 @@ from fabricpc.bench.registry import BenchmarkRow
 #    row's settled_fraction; trials.csv's epc_f_weighted is settled_fraction
 # 10: trials and the manifest's row carry settings, the changes made to the
 #     row's own (lr_scale, eta_infer, infer_steps; see bench.settings)
-SCHEMA_VERSION = 10
+# 11: trials carry git_sha and device (the code and card that made them),
+#     diverged and diverged_reason; the summary carries n_diverged and
+#     diverged_seeds; a resumed run keeps its first manifest and adds a line
+#     to its "resumes"
+SCHEMA_VERSION = 11
 
 
 def _speed_test() -> Optional[float]:
@@ -171,9 +175,49 @@ def build_manifest(row: BenchmarkRow, seeds: List[int], command: List[str]) -> d
     }
 
 
-def write_manifest(out_dir, row: BenchmarkRow, *, seeds, command) -> Path:
-    """Write ``<out_dir>/<row id>/manifest.json`` and return its path."""
-    path = Path(out_dir) / row.id / "manifest.json"
+def write_json_atomic(path, data) -> None:
+    """Write ``data`` to ``path`` so the file is whole or absent, never half.
+
+    A process killed mid-write (a full disk, the out-of-memory killer, a
+    session that ends) leaves only the ``.tmp`` file behind, which nothing
+    reads as a result.
+    """
+    path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(build_manifest(row, seeds, command), indent=2))
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text(json.dumps(data, indent=2))
+    os.replace(tmp, path)
+
+
+def write_manifest(
+    out_dir, row: BenchmarkRow, *, seeds, command, resume: bool = False
+) -> Path:
+    """Write ``<out_dir>/<row id>/manifest.json`` and return its path.
+
+    On a ``resume`` the folder's first manifest stays as it is: it describes
+    the run that made the trials already there. The restart is added to its
+    ``resumes`` list (when, which commit and devices, the command), and the
+    seed list grows if more seeds were asked for.
+    """
+    path = Path(out_dir) / row.id / "manifest.json"
+    new = build_manifest(row, seeds, command)
+    old = None
+    if resume and path.exists():
+        try:
+            old = json.loads(path.read_text())
+        except ValueError:
+            old = None  # unreadable: nothing worth keeping
+    if isinstance(old, dict):
+        old.setdefault("resumes", []).append(
+            {
+                "resumed_utc": new["created_utc"],
+                "git_sha": new["git_sha"],
+                "git_dirty": new["git_dirty"],
+                "devices": new["devices"],
+                "command": new["command"],
+            }
+        )
+        old["seeds"] = sorted(set(old.get("seeds") or []) | set(new["seeds"]))
+        new = old
+    write_json_atomic(path, new)
     return path

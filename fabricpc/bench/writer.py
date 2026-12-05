@@ -150,6 +150,13 @@ def _validate_row(row_dir: Path, problems: List[str]) -> None:
             n_ok += 1
             if not trial.get("metrics"):
                 problems.append(f"{path}: status ok but no metrics")
+            saved = trial.get("checkpoint")
+            if saved:
+                weights = row_dir.parent / saved
+                # Results are often brought home without the zoo; only a zoo
+                # that is here but lacks this trial is a problem.
+                if weights.parent.parent.is_dir() and not weights.is_dir():
+                    problems.append(f"{path}: its saved weights are missing ({saved})")
         elif status != "failed":
             problems.append(f"{path}: status is {status!r}, not 'ok' or 'failed'")
 

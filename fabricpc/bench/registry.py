@@ -699,6 +699,10 @@ def _continual_family() -> Dict[str, BenchmarkRow]:
             rate_control=_safety_net(algo),
             eval_metrics=continual.EVAL_METRICS,
             curve_summary=continual.curve_summary,
+            # Mean accuracy over both tasks across the run (Song et al.'s
+            # headline): final accuracy is read right after a block of task
+            # B, so it mostly shows B and says little about forgetting.
+            metric="mean_accuracy",
         )
     return rows
 

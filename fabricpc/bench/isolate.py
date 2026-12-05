@@ -16,11 +16,13 @@ happened.
 
 import dataclasses
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
 from typing import List, Mapping, Optional
 
+from fabricpc.bench.manifest import write_json_atomic
 from fabricpc.bench.registry import BenchmarkRow
 from fabricpc.bench.runner import TrialResult, seed_for_trial
 from fabricpc.bench.settings import setting_value
@@ -68,6 +70,28 @@ def child_command(
     return cmd
 
 
+# Seconds one trial's process may run before it is stopped and recorded as
+# failed. Unset means no limit. Set it well above the longest trial you
+# expect: it exists so a hung GPU cannot hold a whole queue forever.
+TIMEOUT_ENV = "FABRICPC_BENCH_TRIAL_TIMEOUT_S"
+
+
+def trial_timeout_s() -> Optional[float]:
+    """The time limit from ``TIMEOUT_ENV``, or None when it is not set."""
+    text = os.environ.get(TIMEOUT_ENV, "").strip()
+    if not text:
+        return None
+    try:
+        seconds = float(text)
+    except ValueError:
+        seconds = float("nan")
+    if not seconds > 0 or seconds == float("inf"):
+        raise ValueError(
+            f"{TIMEOUT_ENV} must be a number of seconds above 0, got {text!r}"
+        )
+    return seconds
+
+
 def run_trial_in_child(
     row: BenchmarkRow,
     trial: int,
@@ -101,15 +125,29 @@ def run_trial_in_child(
         max_train_steps=max_train_steps,
         settings=row.settings,
     )
+    limit = trial_timeout_s()
     # stdout passes straight through so training progress still shows.
-    proc = subprocess.run(cmd, stderr=subprocess.PIPE, text=True)
+    try:
+        proc = subprocess.run(cmd, stderr=subprocess.PIPE, text=True, timeout=limit)
+        stderr, ended = proc.stderr or "", f"ended with exit code {proc.returncode}"
+    except subprocess.TimeoutExpired as e:  # run() has already stopped the child
+        stderr = e.stderr or ""
+        if isinstance(stderr, bytes):
+            stderr = stderr.decode(errors="replace")
+        ended = f"was stopped at the time limit of {limit:g} s ({TIMEOUT_ENV})"
     # Keep stderr even when the trial worked: JAX's "falling back to CPU"
     # warning and NaN warnings only ever show up there.
     path.parent.mkdir(parents=True, exist_ok=True)
-    (path.parent / f"trial{trial}.stderr.log").write_text(proc.stderr or "")
+    (path.parent / f"trial{trial}.stderr.log").write_text(stderr)
 
+    why = "before writing a result"
     if path.exists():
-        return TrialResult(**json.loads(path.read_text()))
+        try:
+            return TrialResult(**json.loads(path.read_text()))
+        except (ValueError, TypeError):
+            # Trial files are written whole (write_json_atomic), so this is a
+            # file from something else; do not let it take the queue down.
+            why = "and its result file could not be read"
 
     epochs = num_epochs if num_epochs is not None else row.train_config["num_epochs"]
     result = TrialResult(
@@ -121,10 +159,9 @@ def run_trial_in_child(
         num_epochs=float(epochs),
         status="failed",
         error=(
-            f"the trial's process ended with exit code {proc.returncode} "
-            f"before writing a result. End of its error output:\n"
-            f"{(proc.stderr or '')[-_STDERR_KEPT:]}"
+            f"the trial's process {ended} {why}. End of its error output:\n"
+            f"{stderr[-_STDERR_KEPT:]}"
         ),
     )
-    path.write_text(json.dumps(dataclasses.asdict(result), indent=2))
+    write_json_atomic(path, dataclasses.asdict(result))
     return result
