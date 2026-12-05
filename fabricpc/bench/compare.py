@@ -17,12 +17,13 @@ check that both give the same accuracy for the same seed.
 import functools
 import json
 import math
+import re
 from dataclasses import asdict
 from pathlib import Path
 from typing import Dict, List, Optional, Sequence, Tuple
 
 from fabricpc.bench.ci import paired_ci95
-from fabricpc.bench.manifest import SCHEMA_VERSION
+from fabricpc.bench.manifest import SCHEMA_VERSION, trial_files
 from fabricpc.bench.registry import BenchmarkRow, Comparison
 from fabricpc.bench.runner import _TRAINER_ALGORITHM
 from fabricpc.bench.stats import default_margin, hedges_gz, holm, tost_paired
@@ -58,7 +59,7 @@ def arm_for_row(
 
 def _good_trials(results_dir, row_id: str):
     row_dir = Path(results_dir) / row_id
-    files = sorted(row_dir.glob("trial*.json"), key=lambda p: int(p.stem[5:]))
+    files = trial_files(row_dir)
     if not files:
         raise FileNotFoundError(f"no trial files under {row_dir}")
     trials = [json.loads(p.read_text()) for p in files]
@@ -222,6 +223,9 @@ def _check_margin(margin: Optional[float]) -> None:
         raise ValueError(f"the equivalence margin must be 0 or more, got {margin}")
 
 
+_METRIC_NAME = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.-]*")
+
+
 def compare_family(
     results_dir,
     comparison: Comparison,
@@ -234,6 +238,10 @@ def compare_family(
     ``margin`` is the equivalence margin in the metric's units (None: the
     metric's default, stats.default_margin; 0: no equivalence test).
     """
+    # The metric name becomes part of a file name, so it must be a plain name
+    # (an old result folder could hold something like "../../x").
+    if not isinstance(metric, str) or not _METRIC_NAME.fullmatch(metric):
+        raise ValueError(f"metric name {metric!r} is not a plain name")
     _check_margin(margin)
     if margin is None:
         margin = default_margin(metric)

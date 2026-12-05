@@ -63,7 +63,12 @@ from pathlib import Path
 
 from fabricpc.bench.band import attach_band
 from fabricpc.bench.isolate import run_trial_in_child
-from fabricpc.bench.manifest import describe_row, write_manifest
+from fabricpc.bench.manifest import (
+    describe_row,
+    trial_files,
+    trial_number,
+    write_manifest,
+)
 from fabricpc.bench.compare import compare_family
 from fabricpc.bench.refresh import refresh_results
 from fabricpc.bench.registry import COMPARISONS, PRESETS, ROWS
@@ -228,6 +233,38 @@ def _parser() -> argparse.ArgumentParser:
     return p
 
 
+def _check_numbers(args) -> list:
+    """Return one message per bad number flag, so all of them show at once.
+
+    Runs before any command, so a bad value never starts training or clears
+    old results. A plain ``x <= 0`` check lets nan through, so each rule says
+    what a good value is, and float flags also need ``math.isfinite``.
+    """
+    problems = []
+
+    def need(flag, value, ok, rule):
+        if value is not None and not ok(value):
+            problems.append(f"{flag} must be {rule}, got {value}")
+
+    def above_zero(v):
+        return v > 0 and math.isfinite(v)
+
+    need("--trials", args.trials, lambda v: v >= 1, "1 or more")
+    need("--epochs", args.epochs, above_zero, "above 0")
+    need("--warmup", args.warmup, lambda v: v >= 0, "0 or more")
+    need("--timed", args.timed, lambda v: v >= 1, "1 or more")
+    need("--trial", args.trial, lambda v: v >= 0, "0 or more")
+    need("--curve-batches", args.curve_batches, lambda v: v >= 0, "0 or more")
+    need("--floor", args.floor, lambda v: 0 <= v <= 1, "between 0 and 1")
+    need("--price-per-hour", args.price_per_hour, above_zero, "above 0")
+    need("--max-train-steps", args.max_train_steps, lambda v: v >= 1, "1 or more")
+    need("--max-eval-batches", args.max_eval_batches, lambda v: v >= 1, "1 or more")
+    need("--budget", args.budget, lambda v: v >= 1, "1 or more")
+    need("--margin", args.margin, lambda v: v >= 0 and math.isfinite(v), "0 or more")
+    need("--min-settled", args.min_settled, lambda v: 0 <= v <= 1, "between 0 and 1")
+    return problems
+
+
 def _unknown_row(row_id: str) -> int:
     print(
         f"Unknown row '{row_id}'. Run 'python -m fabricpc.bench list' "
@@ -246,8 +283,8 @@ def _clear_old_results(out, row_id, *, keep_trials):
     row_dir = Path(out) / row_id
     if not row_dir.is_dir():
         return
-    for path in row_dir.glob("trial*.json"):
-        if int(path.stem[5:]) not in keep_trials:
+    for path in trial_files(row_dir):
+        if trial_number(path) not in keep_trials:
             path.unlink()
     for name in ("summary.json", "trials.csv"):
         (row_dir / name).unlink(missing_ok=True)
@@ -733,9 +770,7 @@ def _trials_beyond(out, row_id, n_trials):
     """Trial numbers on disk at or above ``n_trials``."""
     row_dir = Path(out) / row_id
     return sorted(
-        int(p.stem[5:])
-        for p in row_dir.glob("trial*.json")
-        if p.stem[5:].isdigit() and int(p.stem[5:]) >= n_trials
+        trial_number(p) for p in trial_files(row_dir) if trial_number(p) >= n_trials
     )
 
 
@@ -848,7 +883,11 @@ def main(argv=None) -> int:
         from fabricpc.bench.queue import cli as queue_cli  # has its own flags
 
         return queue_cli((sys.argv[1:] if argv is None else argv)[1:], run_main=main)
-    args = _parser().parse_args(argv)
+    parser = _parser()
+    args = parser.parse_args(argv)
+    problems = _check_numbers(args)
+    if problems:
+        parser.error("\n  ".join(["bad values, nothing was run:", *problems]))
     if args.rows_module:
         load_row_modules(args.rows_module)
     if args.trials is None and args.preset is not None:
