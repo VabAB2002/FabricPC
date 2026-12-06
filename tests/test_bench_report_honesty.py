@@ -197,3 +197,13 @@ def test_validate_accepts_a_compare_file_that_matches_the_trials(tmp_path):
 def test_the_summary_dataclass_still_round_trips():
     s = _summary(0.98, 0.001)
     assert dataclasses.asdict(s)["n_ok"] == 5
+
+
+def test_the_depth_table_keeps_two_runs_of_one_row_apart(tmp_path):
+    # Two folders side by side that both hold mnist-fcresnet8-spc: neither
+    # may silently replace the other in the depth table.
+    for name, acc in (("first", 0.9234), ("second", 0.5011)):
+        _write_row(tmp_path / name, "mnist-fcresnet8-spc", "spc", acc=acc, se=0.01)
+    page = render(build_report(tmp_path))
+    depth = page[page.index("against depth") :]
+    assert "0.9234" in depth and "0.5011" in depth

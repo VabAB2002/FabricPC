@@ -362,3 +362,25 @@ def test_a_row_scored_from_its_curve_keeps_the_curve_under_fast(tmp_path, rng_ke
 
     assert result.metrics["n_points"] == 1.0
     assert result.curve is not None
+
+
+# --- diverged means the weights or the headline score, not any side score ---
+
+
+def test_an_overflowing_side_score_does_not_mark_a_healthy_trial_diverged():
+    # A text row's settled perplexity is exp(loss) and can overflow to inf
+    # while the weights and the headline forward_perplexity are fine.
+    params = {"w": jnp.ones((2, 2))}
+    scores = {"forward_perplexity": 5.2, "perplexity": float("inf")}
+    assert runner._why_diverged(params, scores, "forward_perplexity") is None
+
+
+def test_a_headline_score_that_is_not_a_number_marks_the_trial_diverged():
+    params = {"w": jnp.ones((2, 2))}
+    why = runner._why_diverged(params, {"accuracy": float("nan")}, "accuracy")
+    assert "accuracy" in why
+
+
+def test_non_finite_weights_mark_the_trial_diverged_whatever_the_scores():
+    params = {"w": jnp.array([1.0, jnp.nan])}
+    assert "weights" in runner._why_diverged(params, {"accuracy": 0.1}, "accuracy")

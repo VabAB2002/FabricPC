@@ -201,12 +201,16 @@ def device_label() -> str:
     return f"{jax.default_backend()}:{jax.devices()[0].device_kind}"
 
 
-def _why_diverged(params, metrics: Dict[str, float]) -> Optional[str]:
+def _why_diverged(params, metrics: Dict[str, float], headline: str) -> Optional[str]:
     """Why a trained model counts as blown up, or None when it is healthy.
 
     A model whose weights went NaN still gets a normal-looking accuracy
     (argmax of NaN picks class 0, so it scores like guessing), which is why
     the weights themselves are checked and not only the scores.
+
+    Of the scores only ``headline`` (the row's metric) counts. A side score
+    can be not finite on a healthy model: a text row's settled perplexity
+    is exp(loss) and overflows long before the forward one is in trouble.
     """
     leaves = jax.tree_util.tree_leaves(params)
     bad_weights = any(
@@ -215,12 +219,12 @@ def _why_diverged(params, metrics: Dict[str, float]) -> Optional[str]:
         for leaf in leaves
         if hasattr(leaf, "dtype")
     )
-    bad_scores = sorted(k for k, v in metrics.items() if not math.isfinite(v))
+    score = metrics.get(headline)
     reasons = []
     if bad_weights:
         reasons.append("the trained weights are not finite")
-    if bad_scores:
-        reasons.append("not a finite number: " + ", ".join(bad_scores))
+    if score is not None and not math.isfinite(score):
+        reasons.append(f"{headline} is not a finite number")
     return "; ".join(reasons) or None
 
 
@@ -479,7 +483,7 @@ def run_trial(
         )
         if row.curve_summary is not None and curve.enabled and curve.points:
             metrics.update(row.curve_summary(curve.points))
-        why_diverged = _why_diverged(trained.params, metrics)
+        why_diverged = _why_diverged(trained.params, metrics, row.metric)
         peak_memory = memory_snapshot().peak_bytes
         regime = None
         if regime_at_init is not None or (settled and not measure):

@@ -27,6 +27,7 @@ no summary, logs from debugging sessions. The report never stops on those.
 It reads what it can and says what it skipped.
 """
 
+from collections import Counter
 import csv
 import datetime
 import html
@@ -706,7 +707,16 @@ def _depth_blocks(families, root) -> list:
             except ValueError:  # the root is itself a family folder
                 source = "."
             for d in dirs:
-                loaded.append({**load_row(d), "source": source})
+                loaded.append({**load_row(d), "source": source, "folder": folder})
+        # Two family folders side by side can hold the same row; name those
+        # by their own folder so neither replaces the other.
+        seen = Counter((r["source"], r["id"]) for r in loaded)
+        for r in loaded:
+            if seen[(r["source"], r["id"])] > 1:
+                try:
+                    r["source"] = str(Path(r["folder"]).relative_to(root))
+                except ValueError:
+                    r["source"] = str(r["folder"])
         table = depth_table(loaded)
     except Exception as e:  # an extra view; never sink the page over it
         return [("p", f"Accuracy against depth: skipped ({e})")]
