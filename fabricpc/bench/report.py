@@ -37,6 +37,7 @@ import statistics
 from pathlib import Path
 
 from fabricpc.bench.methods import DISPLAY_ORDER
+from fabricpc.bench.numfmt import fmt_num, spread_decimals
 from fabricpc.bench.stats import holm
 from fabricpc.bench.summary import regime_summary
 
@@ -48,7 +49,7 @@ BAND_WORDS = {
     "pass": "PASS",
     "fail": "FAIL",
     "no_reference": "no reference",
-    "not_comparable": "not comparable (short run)",
+    "not_comparable": "not comparable",
 }
 
 
@@ -195,7 +196,7 @@ def _curve_cell(trials: list, metric) -> str:
     low, high = min(means), max(means)
     span = (high - low) or 1.0
     bars = "".join(SPARK[round((m - low) / span * (len(SPARK) - 1))] for m in means)
-    return f"{bars} {first:.2f} → {last:.2f}"
+    return f"{bars} {fmt_num(first, 2, sig=2)} → {fmt_num(last, 2, sig=2)}"
 
 
 def _timed_before_fix(trials: list) -> bool:
@@ -292,6 +293,14 @@ def load_row(row_dir: Path, metric=None) -> dict:
         row["step_ms"] = _mean_se(steps)[0]
     row["metric"] = _pick_metric(row, metric)
     trials = _read_trials(row_dir, notes)
+    row["failed_seeds"] = [
+        t.get("seed") for t in trials if t.get("status", "ok") != "ok"
+    ]
+    row["diverged_seeds"] = [
+        t.get("seed")
+        for t in trials
+        if t.get("status", "ok") == "ok" and t.get("diverged")
+    ]
     row["pc_like"] = _pc_likeness(trials, notes)
     row["curve"] = _curve_cell(trials, row["metric"])
     row["cost"] = _cost(summary if isinstance(summary, dict) else {})
@@ -365,6 +374,8 @@ def load_compares(family_dir: Path, notes: list) -> list:
                             **c,
                             "metric": data.get("metric"),
                             "equivalence_margin": data.get("equivalence_margin"),
+                            "unpaired_seeds": data.get("unpaired_seeds") or {},
+                            "family_file": True,
                             "file": path.name,
                         }
                     )
@@ -379,7 +390,28 @@ def load_compares(family_dir: Path, notes: list) -> list:
             )
         else:
             notes.append(f"`{path.name}` is not a compare file this report knows")
-    return found
+    return _one_answer_each(found, notes)
+
+
+def _one_answer_each(contrasts: list, notes: list) -> list:
+    """Each pair and metric once, the family's own comparison first.
+
+    A two-row compare and the family compare can sit in one folder and
+    pair on different seeds (one drops a seed the other keeps), which
+    would print two different answers to the same question.
+    """
+    kept, seen = [], {}
+    for c in sorted(contrasts, key=lambda c: not c.get("family_file")):
+        key = (c.get("arm_a"), c.get("arm_b"), c.get("metric"))
+        if key in seen:
+            notes.append(
+                f"`{c['file']}` compares {key[0]} and {key[1]} again "
+                f"(on {c.get('n', '?')} seeds); the one from `{seen[key]}` is shown"
+            )
+            continue
+        seen[key] = c["file"]
+        kept.append(c)
+    return kept
 
 
 def _scan(folder: Path, root: Path, families: list, others: list) -> bool:
@@ -411,20 +443,45 @@ def _scan(folder: Path, root: Path, families: list, others: list) -> bool:
 
 
 def _fmt(x, digits=4):
-    if x is None:
-        return "-"
-    return f"{x:.{digits}f}" if abs(x) < 1000 else f"{x:,.1f}"
+    return fmt_num(x, digits)
 
 
 def _metric_cell(stats: dict):
     if not stats or stats.get("mean") is None:
         return "-"
-    text = _fmt(stats["mean"])
-    if stats.get("se") is not None:
-        text += f" ± {_fmt(stats['se'])}"
+    # One count of decimals for the whole cell, enough to show two digits
+    # of the spread: a small score keeps its spread instead of "± 0.0000".
+    se = stats.get("se")
+    d = spread_decimals(stats["mean"], se)
+    text = fmt_num(stats["mean"], decimals=d)
+    if se is not None:
+        text += f" ± {fmt_num(se, decimals=d)}"
     ci = _ci(stats)
     if ci:
-        text += f" [{_fmt(ci[0])}, {_fmt(ci[1])}]"
+        text += f" [{fmt_num(ci[0], decimals=d)}, {fmt_num(ci[1], decimals=d)}]"
+    return text
+
+
+def _band_cell(band: dict) -> str:
+    status = band.get("status")
+    word = BAND_WORDS.get(status, status or "-")
+    if status == "not_comparable" and band.get("reason"):
+        word += f": {band['reason']}"  # it is not always a short run
+    return word
+
+
+def _seeds_cell(row: dict) -> str:
+    """How many seeds are in the numbers, and which ones are not or blew up."""
+    text = str(row["n"]) if row["n"] is not None else "-"
+    if row.get("n_failed"):
+        text += f" (+{row['n_failed']} failed)"
+    for seeds, word in (
+        (row.get("failed_seeds"), "failed"),
+        (row.get("diverged_seeds"), "diverged"),
+    ):
+        if seeds:
+            names = ", ".join(str(s) for s in seeds)
+            text += f"; seed{'s' if len(seeds) > 1 else ''} {names} {word}"
     return text
 
 
@@ -453,20 +510,17 @@ def _family_blocks(folder: Path, row_dirs: list, root: Path) -> list:
         m = row["metric"]
         base = bp_ms.get(_family_of(row["id"]))
         slow = f"{row['step_ms'] / base:.2f}x" if row["step_ms"] and base else "-"
-        n = row["n"] if row["n"] is not None else "-"
-        if row.get("n_failed"):
-            n = f"{n} (+{row['n_failed']} failed)"
         band = row.get("band") or {}
         table.append(
             [
                 row["algorithm"],
                 row["id"],
-                str(n),
+                _seeds_cell(row),
                 m or "-",
                 _metric_cell(row["stats"].get(m) if m else None),
                 _fmt(row["step_ms"], 2),
                 slow,
-                BAND_WORDS.get(band.get("status"), band.get("status") or "-"),
+                _band_cell(band),
                 row["pc_like"],
             ]
         )
@@ -538,6 +592,20 @@ def _family_blocks(folder: Path, row_dirs: list, root: Path) -> list:
         head += ["p-value", "Holm p", "effect (Hedges g_z)", "pairs"]
         head += ["significant at 5%?", "equivalent at 5%? (TOST)"]
         blocks.append(("table", head, ctable))
+        left_out = {}
+        for c in contrasts:
+            for row_id, seeds in (c.get("unpaired_seeds") or {}).items():
+                if seeds:
+                    left_out[row_id] = seeds
+        if left_out:
+            blocks.append(
+                (
+                    "p",
+                    "Seeds left out of the paired comparisons, because not "
+                    "every row finished them: "
+                    + "; ".join(f"{r}: {s}" for r, s in sorted(left_out.items())),
+                )
+            )
     blocks += _provenance_blocks(rows)
     blocks += _notes_blocks(folder, root)
     all_notes = notes + [f"{r['id']}: {n}" for r in rows.values() for n in r["notes"]]
@@ -577,9 +645,7 @@ def _fmt_p(p):
 
 
 def _sign(x):
-    if not isinstance(x, (int, float)):
-        return "-"
-    return f"{x:+.4f}" if abs(x) < 1000 else f"{x:+,.1f}"
+    return fmt_num(x, sign=True)
 
 
 def _provenance_blocks(rows: dict) -> list:

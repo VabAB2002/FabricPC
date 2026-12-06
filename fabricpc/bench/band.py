@@ -24,6 +24,7 @@ import math
 from dataclasses import asdict, dataclass, replace
 from typing import Optional
 
+from fabricpc.bench.numfmt import fmt_num
 from fabricpc.bench.registry import BenchmarkRow
 from fabricpc.bench.summary import RowSummary, write_summary
 
@@ -63,6 +64,13 @@ def check_band(row: BenchmarkRow, summary: RowSummary) -> BandVerdict:
         expected=ref.value,
         source=ref.source,
     )
+    if row.settings:
+        return replace(
+            base,
+            reason="ran with tuned settings "
+            f"({', '.join(f'{k}={v:g}' for k, v in sorted(row.settings.items()))}); "
+            "the expected score is for the row's own settings",
+        )
     full_epochs = float(row.train_config["num_epochs"])
     if summary.num_epochs != full_epochs:
         return replace(
@@ -113,8 +121,8 @@ def check_band(row: BenchmarkRow, summary: RowSummary) -> BandVerdict:
     return replace(
         base,
         status="pass" if passed else "fail",
-        reason=f"{ref.metric} {stats['mean']:.4f} vs expected {ref.value:.4f} "
-        f"(allowed miss {band:.4f})",
+        reason=f"{ref.metric} {fmt_num(stats['mean'])} vs expected "
+        f"{fmt_num(ref.value)} (allowed miss {fmt_num(band)})",
         observed=stats["mean"],
         se=stats["se"],
         band=band,

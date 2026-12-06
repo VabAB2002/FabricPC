@@ -44,6 +44,8 @@ from typing import Dict, List, Optional, Sequence, Tuple
 
 import numpy as np
 
+from fabricpc.bench.numfmt import fmt_num
+
 WINDOW = 10
 MIN_BASELINE = 5
 IN_A_ROW = 2
@@ -98,7 +100,7 @@ class Alert:
         size = (
             f"{self.change:+.0%}, alarm at {self.threshold:.0%}"
             if relative
-            else f"{self.change:+.4f}, alarm at {self.threshold:.4f}"
+            else f"{fmt_num(self.change, sign=True)}, alarm at {fmt_num(self.threshold)}"
         )
         nights = ", ".join(f"{v:.4g}" for v in self.recent)
         adjusted = ", per speed test" if self.speed_adjusted else ""

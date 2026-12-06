@@ -43,6 +43,7 @@ from typing import Dict, Optional
 import jax
 import optax
 
+from fabricpc.bench.numfmt import fmt_num, spread_decimals
 from fabricpc.bench.methods import DISPLAY_ORDER
 from fabricpc.core.activations import (
     SoftmaxActivation,
@@ -196,9 +197,10 @@ def depth_of(row_id: str) -> Optional[int]:
 def _cell(stats, n=None) -> str:
     if not stats or stats.get("mean") is None:
         return "-"
-    text = f"{stats['mean']:.4f}"
+    d = spread_decimals(stats["mean"], stats.get("se"))
+    text = fmt_num(stats["mean"], decimals=d)
     if stats.get("se") is not None:
-        text += f" ± {stats['se']:.4f}"
+        text += f" ± {fmt_num(stats['se'], decimals=d)}"
     if n is not None:
         text += f" (n={n})"
     return text

@@ -38,6 +38,7 @@ from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 from typing import Callable, Optional, Sequence, Tuple
 
+from fabricpc.bench.numfmt import fmt_num
 from fabricpc.bench.methods import ALGORITHMS
 from fabricpc.bench.report import run_report
 from fabricpc.bench.writer import validate
@@ -119,10 +120,10 @@ def judge(check: Check, value: Optional[float]) -> Verdict:
         ok, reason = False, f"no usable {check.metric} (got {value})"
     elif check.higher_is_better:
         ok = value >= check.limit
-        reason = f"{check.metric} {value:.4f} {'>=' if ok else '<'} {check.limit}"
+        reason = f"{check.metric} {fmt_num(value)} {'>=' if ok else '<'} {check.limit}"
     else:
         ok = value <= check.limit
-        reason = f"{check.metric} {value:.4f} {'<=' if ok else '>'} {check.limit}"
+        reason = f"{check.metric} {fmt_num(value)} {'<=' if ok else '>'} {check.limit}"
     return Verdict(
         row_id=check.row_id,
         metric=check.metric,
@@ -170,7 +171,7 @@ def _label(verdict: Verdict) -> str:
 def format_table(verdicts: Sequence[Verdict]) -> str:
     lines = [f"{'row':<28} {'metric':<24} {'mean':>8}  {'line':>8}  result"]
     for v in verdicts:
-        value = "-" if v.value is None else f"{v.value:.4f}"
+        value = "-" if v.value is None else fmt_num(v.value)
         line = f"{'>=' if v.higher_is_better else '<='}{v.limit}"
         lines.append(
             f"{v.row_id:<28} {v.metric:<24} {value:>8}  {line:>8}  {_label(v)}"

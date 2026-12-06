@@ -41,6 +41,8 @@ from fabricpc.bench.settings import SOLVER_SETTINGS, apply_settings
 from fabricpc.bench.summary import trial_settled_fraction
 from fabricpc.bench.trend import lower_is_better
 
+from fabricpc.bench.numfmt import fmt_num
+
 
 @dataclass(frozen=True)
 class Range:
@@ -253,8 +255,8 @@ def describe_result(result: dict) -> str:
     """One line for the terminal."""
     settings = ", ".join(f"{k}={v:.4g}" for k, v in result["settings"].items())
     own = result.get("own_value")
-    was = f" (own settings: {own:.4f})" if own is not None else ""
+    was = f" (own settings: {fmt_num(own)})" if own is not None else ""
     return (
-        f"{result['row']}: best {result['metric']} {result['value']:.4f}{was} "
+        f"{result['row']}: best {result['metric']} {fmt_num(result['value'])}{was} "
         f"with {settings}; {result['completed']}/{result['budget']} tries finished"
     )

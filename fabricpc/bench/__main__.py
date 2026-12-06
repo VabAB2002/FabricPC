@@ -72,6 +72,7 @@ from fabricpc.bench.manifest import (
 from fabricpc.bench.compare import compare_family
 from fabricpc.bench.refresh import refresh_results
 from fabricpc.bench.registry import COMPARISONS, PRESETS, ROWS
+from fabricpc.bench.numfmt import fmt_num
 from fabricpc.bench.runner import (
     finished_trial,
     resume_conflicts,
@@ -375,7 +376,7 @@ def _run_row(
         )
         if result.status == "ok":
             score = result.metrics.get(row.metric)
-            shown = f"{row.metric}={score:.4f}" if score is not None else ""
+            shown = f"{row.metric}={fmt_num(score)}" if score is not None else ""
             print(
                 f"{row.id} trial {trial}: {shown} step={result.step_time_ms:.2f}ms "
                 f"train={result.train_time_s:.1f}s"
@@ -402,8 +403,8 @@ def _run_row(
         score = summary.metrics.get(row.metric)
         if score:
             print(
-                f"{row.id}: {row.metric} {score['mean']:.4f} ± {score['se']:.4f} SE, "
-                f"95% CI [{score['ci95_low']:.4f}, {score['ci95_high']:.4f}] "
+                f"{row.id}: {row.metric} {fmt_num(score['mean'])} ± {fmt_num(score['se'])} SE, "
+                f"95% CI [{fmt_num(score['ci95_low'])}, {fmt_num(score['ci95_high'])}] "
                 f"(n={score['n']}), step {summary.timing['step_time_ms']['mean']:.2f}ms"
             )
         if summary.n_diverged:
@@ -444,9 +445,9 @@ def _print_contrast(a, b, metric, c, margin=None) -> None:
         p_text = f"p={c['p_value']:.3g} (uncorrected: a single pair)"
         verdict = f"significant at 5% (uncorrected): {sig}"
     print(
-        f"{a} - {b} on {metric}: {c['mean_diff']:+.4f} "
-        f"(se {c['se_diff']:.4f}, "
-        f"95% CI [{c['ci95_low']:+.4f}, {c['ci95_high']:+.4f}], "
+        f"{a} - {b} on {metric}: {fmt_num(c['mean_diff'], sign=True)} "
+        f"(se {fmt_num(c['se_diff'])}, "
+        f"95% CI [{fmt_num(c['ci95_low'], sign=True)}, {fmt_num(c['ci95_high'], sign=True)}], "
         f"{p_text}, g_z={c['hedges_gz']:.2f}, n={c['n']}, {verdict})"
     )
     if c.get("p_equivalence_holm") is not None and margin:

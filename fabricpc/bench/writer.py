@@ -16,6 +16,7 @@ recorded outcome.
 
 import csv
 import json
+import math
 from pathlib import Path
 from typing import List
 
@@ -134,6 +135,7 @@ def _validate_row(row_dir: Path, problems: List[str]) -> None:
         if trial_number(path) is None:
             problems.append(f"{path}: not a trialN.json name; ignored")
     n_ok = 0
+    ok_trials: List[dict] = []
     for path in files:
         trial = _load(path, problems)
         if trial is None:
@@ -148,6 +150,7 @@ def _validate_row(row_dir: Path, problems: List[str]) -> None:
         status = trial.get("status")
         if status == "ok":
             n_ok += 1
+            ok_trials.append(trial)
             if not trial.get("metrics"):
                 problems.append(f"{path}: status ok but no metrics")
             saved = trial.get("checkpoint")
@@ -170,6 +173,7 @@ def _validate_row(row_dir: Path, problems: List[str]) -> None:
                     f"{summary_path}: n_ok is {summary.get('n_ok')}, but {n_ok} "
                     "trial files say ok"
                 )
+            _check_means(summary_path, summary, ok_trials, problems)
 
     csv_path = row_dir / "trials.csv"
     if not csv_path.exists():
@@ -181,6 +185,55 @@ def _validate_row(row_dir: Path, problems: List[str]) -> None:
             problems.append(
                 f"{csv_path}: {n_lines} lines, but there are {len(files)} trial files"
             )
+
+
+def _check_means(path: Path, summary: dict, ok_trials, problems) -> None:
+    """The summary's means must be the means of the trial files beside it."""
+    for name, stats in (summary.get("metrics") or {}).items():
+        values = [(t.get("metrics") or {}).get(name) for t in ok_trials]
+        mean = stats.get("mean") if isinstance(stats, dict) else None
+        if not values or not all(isinstance(v, (int, float)) for v in values):
+            continue  # worked out from something else than the trials' scores
+        if not isinstance(mean, (int, float)):
+            continue
+        actual = sum(values) / len(values)
+        if math.isnan(actual) and math.isnan(mean):
+            continue
+        if not math.isclose(mean, actual, rel_tol=1e-6, abs_tol=1e-9):
+            problems.append(
+                f"{path}: {name} mean {mean:.6g} does not match the trial "
+                f"files' mean {actual:.6g}; run refresh"
+            )
+
+
+def _check_compare_seeds(root: Path, path: Path, compare: dict, problems) -> None:
+    """A compare file must be made from the seeds its rows share today."""
+    seeds = compare.get("seeds")
+    arms = {
+        c.get(k)
+        for c in compare.get("contrasts") or []
+        if isinstance(c, dict)
+        for k in ("arm_a", "arm_b")
+    }
+    arms = sorted(a for a in arms if a and (root / a).is_dir())
+    if not isinstance(seeds, list) or not arms:
+        return
+    shared = None
+    for arm in arms:
+        ok = set()
+        for trial_path in _trial_files(root / arm):
+            try:
+                trial = json.loads(trial_path.read_text())
+            except (OSError, ValueError):
+                continue
+            if trial.get("status") == "ok":
+                ok.add(trial.get("seed"))
+        shared = ok if shared is None else shared & ok
+    if sorted(seeds) != sorted(shared or []):
+        problems.append(
+            f"{path}: out of date: made from seeds {sorted(seeds)}, but its "
+            f"rows now share {sorted(shared or [])}; run the comparison again"
+        )
 
 
 def validate(results_dir) -> List[str]:
@@ -200,4 +253,5 @@ def validate(results_dir) -> List[str]:
         compare = _load(path, problems)
         if compare is not None:
             _check_version(path, compare, problems)
+            _check_compare_seeds(root, path, compare, problems)
     return problems

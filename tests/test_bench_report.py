@@ -434,7 +434,7 @@ def test_a_long_curve_is_squeezed_to_twenty_characters(tmp_path):
 
     bars = next(w for line in page.splitlines() for w in line.split() if "▁" in w)
     assert len(bars) == 20
-    assert "0.02 → 1.00" in page
+    assert "0.020 → 1.00" in page
 
 
 def test_holm_is_filled_in_per_compare_file_and_never_overwritten(tmp_path):
