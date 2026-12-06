@@ -648,3 +648,29 @@ def test_plan_epochs_are_passed_on_exactly(tmp_path):
     )
     argv = queue.job_argv(plan.jobs[0], tmp_path)
     assert float(argv[argv.index("--epochs") + 1]) == 0.1234567
+
+
+def test_the_final_round_plan_checks_the_costly_rows_before_paying_for_them():
+    # What is left after the small families: every job is in the registry,
+    # the short one-seed checks come before any full family, and the most
+    # expensive families come last.
+    plan = queue.load_plan(queue.PLANS_DIR / "final_round.json")
+    ids = [j.id for j in plan.jobs]
+    assert queue.unknown_ids(plan) == []
+    assert ids[0] == "mnist-fcresnet128"  # the small family still owed
+    checks = [j for j in plan.jobs if j.trials == 1]
+    assert {j.id for j in checks} == {
+        "tinyshakespeare-bpe-transformer-backprop",
+        "cifar10-resnet18-spc",
+        "cifar10-resnet18lean-spc",
+    }
+    assert all(j.epochs is not None and j.epochs <= 1 for j in checks)
+    last_check = max(ids.index(j.id) for j in checks)
+    full = ["cifar10-vgg5", "cifar100-vgg5", "tinyimagenet-vgg5"]
+    full += ["tinyshakespeare-bpe-transformer", "tinyshakespeare-transformer"]
+    full += ["cifar10-resnet18", "cifar10-resnet18lean"]
+    assert [i for i in ids if i in full] == full
+    assert all(ids.index(f) > last_check for f in full)
+    # Families already run on 2026-12-06 are not run again.
+    assert not {"mnist-mlp", "fashionmnist-mlp", "mnist-fcresnet64"} & set(ids)
+    assert plan.jobs[ids.index("tinyshakespeare-transformer")].trials == 5

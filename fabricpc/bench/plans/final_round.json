@@ -1,0 +1,18 @@
+{
+  "name": "final-round",
+  "description": "What is left after the nine small families were run in full on 2026-12-06 (their expected scores are in fabricpc/bench/expected.py). Run with: python -m fabricpc.bench queue fabricpc/bench/plans/final_round.json --out ~/runs/final-round. Three short one-seed checks come before the full families. Run them on their own first (--only tinyshakespeare-bpe-transformer-backprop,cifar10-resnet18-spc,cifar10-resnet18lean-spc), read what they say, and only then run the rest: the BPE check shows whether the model learns past word-frequency guessing (perplexity about 790) with its placeholder learning rate, and the two ResNet-18 checks give the real time of an sPC epoch (120 settling steps per update). The deeper VGGs stay in gpu_deep_vgg.json. Times with 'queue --probe' before a long job; the character transformer is about 3 hours per sPC seed on a T4 and nothing is saved inside a trial, so give it a connection that holds.",
+  "defaults": {"trials": 10, "zoo": true},
+  "jobs": [
+    {"id": "mnist-fcresnet128", "note": "the last small family, held back on 2026-12-06: about 45 minutes per sPC seed on a T4"},
+    {"id": "tinyshakespeare-bpe-transformer-backprop", "trials": 1, "epochs": 0.3, "note": "check: is forward_perplexity clearly below 790 after about 2,000 updates? If not, tune the learning rate before the full family"},
+    {"id": "cifar10-resnet18-spc", "trials": 1, "epochs": 1, "note": "check: the real time of one sPC epoch, to decide the seeds and epochs of the full family"},
+    {"id": "cifar10-resnet18lean-spc", "trials": 1, "epochs": 1, "note": "check: the same for the lean layout"},
+    {"id": "cifar10-vgg5", "note": "the headline image family: 50 epochs"},
+    {"id": "cifar100-vgg5", "note": "first full run; sets its expected score"},
+    {"id": "tinyimagenet-vgg5", "trials": 5, "note": "about six times a CIFAR VGG-5 trial (larger images, twice the updates), so 5 seeds; downloads 248 MB on a new machine"},
+    {"id": "tinyshakespeare-bpe-transformer", "trials": 5, "note": "only if its check above learned"},
+    {"id": "tinyshakespeare-transformer", "trials": 5, "epochs": 5, "note": "character level; about 27 hours on a T4 for the three methods"},
+    {"id": "cifar10-resnet18", "trials": 3, "epochs": 30, "note": "shorter first-pass budget (its own is 100 epochs); adjust after its check"},
+    {"id": "cifar10-resnet18lean", "trials": 3, "epochs": 30, "note": "same budget as the plain layout so the two can be compared; last, as the most expensive"}
+  ]
+}
