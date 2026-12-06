@@ -524,6 +524,8 @@ def cmd_cycles(args) -> int:
         loader_factory=_flat_image_loaders("mnist", 200),
         epochs=args.epochs if args.epochs is not None else 1.0,
         n_batches=args.max_eval_batches or 5,
+        trials=args.trials or 1,
+        resume=args.resume,
     )
     print(cycles.render(report))
     print(f"cycles: wrote {Path(args.out) / 'cycles.json'}")

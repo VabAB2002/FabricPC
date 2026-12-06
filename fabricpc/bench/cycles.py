@@ -40,6 +40,8 @@ import jax
 import jax.numpy as jnp
 import optax
 
+from fabricpc.bench.manifest import SCHEMA_VERSION, _git_sha, write_json_atomic
+from fabricpc.bench.runner import device_label, seed_for_trial
 from fabricpc.core import EPCInference, InferenceSchedule, InferenceSGD
 from fabricpc.core.activations import SigmoidActivation, SoftmaxActivation
 from fabricpc.core.energy import CrossEntropyEnergy, graph_energy
@@ -225,10 +227,14 @@ def cheapest_landing(rows: List[dict], anchor: float) -> Dict[str, Optional[dict
     return best
 
 
-def run(out, *, loader_factory, epochs=1.0, n_batches=5, seed=0, loops=None):
-    """Train each loop's weights, measure every arm, write the results."""
+def _lands(row: dict, anchor: float) -> bool:
+    return row["energy"] <= anchor + TOL * abs(anchor)
+
+
+def run_seed(seed: int, *, loader_factory, epochs, n_batches, loops=None) -> dict:
+    """One seed: train each loop's weights, then measure every arm on them."""
     key = jax.random.PRNGKey(seed)
-    report = {"tol": TOL, "anchor_steps": ANCHOR_STEPS, "loops": {}}
+    out = {}
     for loop_name in loops or LOOPS:
         loop = LOOPS[loop_name]
         train_loader, test_loader = loader_factory(seed)
@@ -250,40 +256,170 @@ def run(out, *, loader_factory, epochs=1.0, n_batches=5, seed=0, loops=None):
                     **measure(arm, params, batches, loop, key),
                 }
             )
-        anchor = rows[0]["energy"]
-        report["loops"][loop_name] = {
-            "anchor_energy": anchor,
-            "rows": rows,
-            "cheapest_landing": cheapest_landing(rows, anchor),
+        out[loop_name] = {"anchor_energy": rows[0]["energy"], "rows": rows}
+    return out
+
+
+def _mean_se(values):
+    mean = statistics.fmean(values)
+    se = statistics.stdev(values) / len(values) ** 0.5 if len(values) > 1 else 0.0
+    return mean, se
+
+
+def combine(per_seed: List[dict]) -> dict:
+    """One loop over several seeds: each setting's mean and spread.
+
+    A setting lands on a seed when its energy is within TOL of that seed's
+    own anchor. The cheapest setting per arm is the cheapest one that lands
+    on every seed: a fixed setting, so the arms can be compared seed by
+    seed (the cheapest per seed can be a different setting each time).
+    """
+    n = len(per_seed)
+    rows = []
+    for j, first in enumerate(per_seed[0]["rows"]):
+        same = [seed["rows"][j] for seed in per_seed]
+        row = {
+            k: first[k] for k in first if k not in ("energy", "accuracy", "settle_ms")
         }
+        for name in ("energy", "accuracy", "settle_ms"):
+            row[name], row[f"{name}_se"] = _mean_se([r[name] for r in same])
+        row["n"] = n
+        row["lands_in"] = sum(
+            _lands(r, seed["anchor_energy"]) for r, seed in zip(same, per_seed)
+        )
+        rows.append(row)
+    best: Dict[str, Optional[dict]] = {}
+    for row in rows:
+        if row["arm"] == "anchor":
+            continue
+        best.setdefault(row["arm"], None)
+        cheaper = (
+            best[row["arm"]] is None
+            or row["matmuls_per_sample"] < best[row["arm"]]["matmuls_per_sample"]
+        )
+        if row["lands_in"] == n and cheaper:
+            best[row["arm"]] = row
+    anchor, anchor_se = _mean_se([seed["anchor_energy"] for seed in per_seed])
+    return {
+        "anchor_energy": anchor,
+        "anchor_energy_se": anchor_se,
+        "rows": rows,
+        "cheapest_landing": best,
+    }
+
+
+def _settings(epochs, n_batches, loops) -> dict:
+    """What a seed's file must match to be kept on a resume."""
+    return {
+        "epochs": float(epochs),
+        "n_batches": int(n_batches),
+        "loops": list(loops or LOOPS),
+        "tol": TOL,
+        "anchor_steps": ANCHOR_STEPS,
+        "arms": [asdict(a) for a in arms()],
+    }
+
+
+def run(
+    out,
+    *,
+    loader_factory,
+    epochs=1.0,
+    n_batches=5,
+    trials=1,
+    seed_offset=0,
+    resume=False,
+    loops=None,
+):
+    """Run the study on ``trials`` seeds and write the results.
+
+    Each seed retrains its weights and is saved as ``cycles-trial<i>.json``
+    as soon as it is done, so a stopped run can ``resume``. ``cycles.json``
+    and ``cycles.md`` hold the mean and spread over the seeds.
+    """
     out = Path(out)
     out.mkdir(parents=True, exist_ok=True)
-    (out / "cycles.json").write_text(json.dumps(report, indent=2))
+    settings = _settings(epochs, n_batches, loops)
+    seeds, per_seed = [], []
+    for trial in range(trials):
+        seed = seed_for_trial(trial, seed_offset)
+        path = out / f"cycles-trial{trial}.json"
+        saved = None
+        if resume and path.exists():
+            try:
+                saved = json.loads(path.read_text())
+            except ValueError:
+                saved = None
+        keep = (
+            isinstance(saved, dict)
+            and saved.get("seed") == seed
+            and saved.get("settings") == settings
+        )
+        if not keep:
+            saved = {
+                "schema_version": SCHEMA_VERSION,
+                "trial": trial,
+                "seed": seed,
+                "git_sha": _git_sha(),
+                "device": device_label(),
+                "settings": settings,
+                "loops": run_seed(
+                    seed,
+                    loader_factory=loader_factory,
+                    epochs=epochs,
+                    n_batches=n_batches,
+                    loops=loops,
+                ),
+            }
+            write_json_atomic(path, saved)
+        seeds.append(seed)
+        per_seed.append(saved["loops"])
+    report = {
+        "schema_version": SCHEMA_VERSION,
+        "tol": TOL,
+        "anchor_steps": ANCHOR_STEPS,
+        "trials": trials,
+        "seeds": seeds,
+        "loops": {
+            name: combine([loops_of_seed[name] for loops_of_seed in per_seed])
+            for name in per_seed[0]
+        },
+    }
+    write_json_atomic(out / "cycles.json", report)
     (out / "cycles.md").write_text(render(report))
     return report
 
 
+def _pm(row: dict, name: str) -> str:
+    """A mean, with its standard error when there is more than one seed."""
+    text = f"{row[name]:.4f}"
+    if row.get("n", 1) > 1:
+        text += f" ± {row[f'{name}_se']:.4f}"
+    return text
+
+
 def render(report) -> str:
     lines = []
+    n = report.get("trials", 1)
     for loop_name, data in report["loops"].items():
         anchor = data["anchor_energy"]
         lines += [
             f"## {loop_name}: anchor energy {anchor:.4f} "
-            f"(sPC, {report['anchor_steps']} steps); lands within {report['tol']:.0%}",
+            f"(sPC, {report['anchor_steps']} steps); lands within "
+            f"{report['tol']:.0%}; {n} seed{'s' if n != 1 else ''}",
             "",
-            "| arm | unroll | ePC steps | sPC steps | energy | lands | accuracy "
+            "| arm | unroll | ePC steps | sPC steps | energy | lands in | accuracy "
             "| matmuls/sample | settle ms |",
             "|---|---|---|---|---|---|---|---|---|",
         ]
         for r in data["rows"]:
-            lands = r["energy"] <= anchor + report["tol"] * abs(anchor)
             lines.append(
                 f"| {r['arm']} | {r['unroll']} | {r['epc_steps']} | {r['spc_steps']} "
-                f"| {r['energy']:.4f} | {'yes' if lands else 'no'} "
-                f"| {r['accuracy']:.4f} | {r['matmuls_per_sample']} "
+                f"| {_pm(r, 'energy')} | {r['lands_in']} of {n} "
+                f"| {_pm(r, 'accuracy')} | {r['matmuls_per_sample']} "
                 f"| {r['settle_ms']:.2f} |"
             )
-        lines += ["", "Cheapest setting that lands, per arm:", ""]
+        lines += ["", "Cheapest setting that lands on every seed, per arm:", ""]
         for arm, r in data["cheapest_landing"].items():
             if r is None:
                 lines.append(f"- {arm}: none of its settings lands")
