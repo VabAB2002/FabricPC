@@ -90,6 +90,14 @@ def _download(dest: Path) -> None:
             part.unlink()
 
 
+# Tuning needs a part of train to score on, so val is never used to pick
+# settings: every HOLDOUT_EVERY-th training image, in the zip's sorted
+# order. Train is sorted by class with 500 images each, so that is the
+# same 50 images of every class, whatever the seed.
+HOLDOUT_EVERY = 10
+PARTS = ("fit", "holdout")
+
+
 def _read_split(zip_path: Path, split: str):
     """All JPEG bytes and integer labels of one split, in a fixed order."""
     with zipfile.ZipFile(zip_path) as z:
@@ -136,6 +144,9 @@ class TinyImageNetLoader:
         data_dir: Where the zip lives. Defaults to $FABRICPC_TINYIMAGENET_DIR,
             else ~/tensorflow_datasets/tiny_imagenet_200.
         download: Fetch the zip if it is not there yet.
+        part: For 'train' only: 'holdout' is a fixed tenth of it (the same
+            50 images of every class), 'fit' the other nine tenths. Tuning
+            trains on 'fit' and scores on 'holdout'.
     """
 
     _NUM_CLASSES = 200
@@ -156,11 +167,17 @@ class TinyImageNetLoader:
         max_samples: int = None,
         data_dir: str = None,
         download: bool = True,
+        part: str = None,
     ):
         if split == "test":
             split = "val"
         if split not in ("train", "val"):
             raise ValueError(f"split must be 'train', 'val' or 'test', got {split!r}")
+        if part is not None and (split != "train" or part not in PARTS):
+            raise ValueError(
+                f"part must be one of {PARTS} and only splits 'train', "
+                f"got part={part!r} for split {split!r}"
+            )
 
         self.batch_size = batch_size
         self.shuffle = shuffle
@@ -184,9 +201,12 @@ class TinyImageNetLoader:
         self._jpegs, labels = self._split_cache[key]
 
         self._indices = np.arange(len(labels))
-        if max_samples is not None and max_samples < len(labels):
-            picked = np.random.default_rng(0).permutation(len(labels))
-            self._indices = np.sort(picked[:max_samples])
+        if part is not None:
+            held = self._indices % HOLDOUT_EVERY == HOLDOUT_EVERY - 1
+            self._indices = self._indices[held if part == "holdout" else ~held]
+        if max_samples is not None and max_samples < len(self._indices):
+            picked = np.random.default_rng(0).permutation(len(self._indices))
+            self._indices = np.sort(self._indices[picked[:max_samples]])
         self._labels = labels
         self.num_examples = len(self._indices)
         self._num_batches = (self.num_examples + batch_size - 1) // batch_size

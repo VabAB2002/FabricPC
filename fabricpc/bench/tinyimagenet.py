@@ -99,25 +99,39 @@ def _model_factory(algorithm: str):
     return build
 
 
-def _loaders(batch_size: int):
+def _loaders(batch_size: int, tuning: bool = False):
     """Tiny-ImageNet loaders for one trial: training images get random flips
-    and random 56x56 windows; val images are cut to their centre 56x56."""
+    and random 56x56 windows; val images are cut to their centre 56x56.
+
+    With ``tuning`` the run trains on nine tenths of train and is scored on
+    the other tenth (centre 56x56, not augmented), so val, our test set, is
+    never used to pick settings."""
 
     def build(seed: int):
         from fabricpc.utils.data import dataloader
 
+        part = {"part": "fit"} if tuning else {}
         train = dataloader.AugmentedImageLoader(
             dataloader.TinyImageNetLoader(
-                "train", batch_size=batch_size, shuffle=True, seed=seed
+                "train", batch_size=batch_size, shuffle=True, seed=seed, **part
             ),
             flip_prob=0.5,
             crop_pad=0,
             crop_size=CROP_SIZE,
             seed=seed,
         )
-        test = dataloader.TinyImageNetLoader(
-            "val", batch_size=batch_size, shuffle=False, center_crop=CROP_SIZE
-        )
+        if tuning:
+            test = dataloader.TinyImageNetLoader(
+                "train",
+                batch_size=batch_size,
+                shuffle=False,
+                center_crop=CROP_SIZE,
+                part="holdout",
+            )
+        else:
+            test = dataloader.TinyImageNetLoader(
+                "val", batch_size=batch_size, shuffle=False, center_crop=CROP_SIZE
+            )
         return train, test
 
     return build
@@ -150,6 +164,7 @@ def _optimizer(total_steps: int) -> optax.GradientTransformation:
 def tinyimagenet_vgg5_family() -> Dict[str, object]:
     """The three tinyimagenet-vgg5 rows, keyed by row id."""
     from fabricpc.bench.registry import ALGORITHMS, BenchmarkRow, _safety_net
+    from fabricpc.training import metrics as training_metrics
 
     rows = {}
     batch_size = 128
@@ -162,6 +177,16 @@ def tinyimagenet_vgg5_family() -> Dict[str, object]:
             algorithm=algo,
             model_factory=_model_factory(algo),
             loader_factory=_loaders(batch_size),
+            tune_loader_factory=_loaders(batch_size, tuning=True),
+            # pcx reports top-5 for this dataset, so we record it too; the
+            # row is still judged on top-1 accuracy.
+            eval_metrics={
+                "target_energy": training_metrics.target_energy,
+                "accuracy": training_metrics.accuracy,
+                "cross_entropy": training_metrics.cross_entropy,
+                "perplexity": training_metrics.perplexity,
+                "top5_accuracy": training_metrics.top_k_accuracy(5),
+            },
             optimizer_factory=_optimizer,
             train_config={"num_epochs": 50},
             batch_size=batch_size,

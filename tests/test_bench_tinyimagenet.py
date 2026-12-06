@@ -140,3 +140,53 @@ def test_tinyimagenet_loaders_crop_like_pcx(monkeypatch):
     assert train.crop_pad == 0
     assert train.crop_size == 56
     assert isinstance(test, FakeTinyImageNet)
+
+
+def test_tinyimagenet_can_be_tuned_without_touching_val(monkeypatch):
+    # Tuning trains on most of train and scores on the rest of train; the
+    # val split (our test set) is never read.
+    from fabricpc.utils.data import dataloader
+
+    made = []
+
+    class FakeTinyImageNet:
+        def __init__(self, split, batch_size, shuffle=True, seed=None, **kw):
+            made.append((split, shuffle, kw.get("part"), kw.get("center_crop")))
+
+    monkeypatch.setattr(dataloader, "TinyImageNetLoader", FakeTinyImageNet)
+    for algo in ALGORITHMS:
+        assert ROWS[f"{FAMILY}-{algo}"].tune_loader_factory is not None
+    train, score = ROWS[f"{FAMILY}-spc"].tune_loader_factory(3)
+    assert made == [("train", True, "fit", None), ("train", False, "holdout", 56)]
+    assert isinstance(train, dataloader.AugmentedImageLoader)
+
+
+def test_tinyimagenet_rows_report_top5_accuracy_next_to_the_usual_scores():
+    for algo in ALGORITHMS:
+        names = set(ROWS[f"{FAMILY}-{algo}"].eval_metrics)
+        assert {"accuracy", "top5_accuracy", "cross_entropy", "perplexity"} <= names
+        assert ROWS[f"{FAMILY}-{algo}"].metric == "accuracy"
+
+
+def test_top_k_accuracy_counts_a_label_among_the_k_highest_outputs():
+    from types import SimpleNamespace
+
+    from fabricpc.training import metrics
+
+    z = jnp.array([[0.1, 0.5, 0.4, 0.0], [0.4, 0.3, 0.2, 0.1], [0.0, 0.1, 0.2, 0.7]])
+    y = jax.nn.one_hot(jnp.array([2, 3, 3]), 4)  # 2nd best, worst, best
+    state = SimpleNamespace(nodes={"out": SimpleNamespace(z_mu=z)})
+
+    def score(k, monkeypatch_items=(("y", "out"),)):
+        fn = metrics.top_k_accuracy(k).fn
+        real = metrics._target_items
+        metrics._target_items = lambda structure, batch: list(monkeypatch_items)
+        try:
+            value, weight = fn(state, {"y": y}, None)
+        finally:
+            metrics._target_items = real
+        return float(value.sum() / weight.sum())
+
+    assert score(1) == pytest.approx(1 / 3)
+    assert score(2) == pytest.approx(2 / 3)
+    assert score(4) == pytest.approx(1.0)

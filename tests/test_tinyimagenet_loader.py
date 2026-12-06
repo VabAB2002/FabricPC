@@ -252,3 +252,37 @@ def test_loader_is_exported_from_the_data_package():
 
     assert data.TinyImageNetLoader is TinyImageNetLoader
     assert dataloader.TinyImageNetLoader is TinyImageNetLoader
+
+
+# --- a held-out part of train, for tuning ----------------------------------
+
+
+def _values(loader):
+    return sorted(
+        int(round(float(x[i, 0, 0, 0]))) for x, _ in loader for i in range(len(x))
+    )
+
+
+def test_fit_and_holdout_split_train_with_no_image_in_both(fake_zip, monkeypatch):
+    monkeypatch.setattr(tinyimagenet, "HOLDOUT_EVERY", 4)
+    fit = _values(_plain("train", fake_zip, shuffle=False, part="fit"))
+    held = _values(_plain("train", fake_zip, shuffle=False, part="holdout"))
+    everything = _values(_plain("train", fake_zip, shuffle=False))
+    assert sorted(fit + held) == everything
+    assert not set(fit) & set(held)
+    # One of every four, so each class gives the same share: its last image.
+    assert held == [3, 13, 23]
+
+
+def test_the_holdout_is_the_same_whatever_the_seed(fake_zip, monkeypatch):
+    monkeypatch.setattr(tinyimagenet, "HOLDOUT_EVERY", 4)
+    a = _values(_plain("train", fake_zip, shuffle=True, seed=1, part="holdout"))
+    b = _values(_plain("train", fake_zip, shuffle=True, seed=2, part="holdout"))
+    assert a == b
+
+
+def test_a_part_of_val_is_refused(fake_zip):
+    with pytest.raises(ValueError, match="part"):
+        _plain("val", fake_zip, part="holdout")
+    with pytest.raises(ValueError, match="part"):
+        _plain("train", fake_zip, part="most")

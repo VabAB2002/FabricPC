@@ -196,7 +196,7 @@ python -m fabricpc.bench mnist-mlp --settings tuned                    # a norma
 - **Cost.** A try costs one training run of the row, without timing, FLOP counting or diagnostics. `--epochs` and `--max-train-steps` shorten the tries; short tries favour settings that learn fast, so check the winner with a full run.
 - **Output.** `tuned/<row id>.json` holds the best settings, the score on the held-out data, the row's own score there, the ranges, budget, seed and commit. `tuned/<row id>/study.json` lists every try. A run with `--settings` records the settings in the manifest and in every trial (`settings`), and `--resume` never reuses a trial that ran with other settings.
 
-Rows that cannot be tuned yet, because their loaders have no held-out split: `tinyimagenet-vgg5`, `fashionmnist-continual`, `patterns64-hopfield`. A row becomes tunable by giving it a `tune_loader_factory` (see Adding a row).
+Rows that cannot be tuned yet, because their loaders have no held-out split: `fashionmnist-continual`, `patterns64-hopfield`. (`tinyimagenet-vgg5` tunes on nine tenths of train and scores on the other tenth, the same 50 images of every class; it also records `top5_accuracy`, the number pcx reports for this dataset.) A row becomes tunable by giving it a `tune_loader_factory` (see Adding a row).
 
 ## Running on a GPU in the cloud
 

@@ -192,6 +192,31 @@ def _accuracy_fn(state, batch, structure):
     return value, weight
 
 
+def top_k_accuracy(k: int) -> "EvalMetric":
+    """Accuracy that counts a sample as right when its label is among the
+    ``k`` highest outputs (top-5 is the usual one for many-class image
+    sets). Same targets and weights as ``accuracy``; ``k=1`` is accuracy up
+    to ties."""
+
+    def fn(state, batch, structure):
+        value = None
+        weight = None
+        for key, node_name in _target_items(structure, batch):
+            z_mu = state.nodes[node_name].z_mu
+            y = jnp.asarray(batch[key])
+            true_labels = jnp.argmax(y, axis=-1) if y.ndim == z_mu.ndim else y
+            # The label is in the top k when fewer than k outputs beat it.
+            own = jnp.take_along_axis(z_mu, true_labels[..., None], axis=-1)
+            beaten_by = jnp.sum(z_mu > own, axis=-1)
+            correct = _sum_per_sample((beaten_by < k).astype(jnp.float32))
+            w = jnp.full(correct.shape, float(beaten_by.size // beaten_by.shape[0]))
+            value = correct if value is None else value + correct
+            weight = w if weight is None else weight + w
+        return value, weight
+
+    return EvalMetric(fn=fn)
+
+
 def _internal_energy_fn(state, batch, structure):
     """Per-sample energy summed over internal (``in_degree > 0``) nodes — the
     same node set as the PC training objective; weight = prediction positions
