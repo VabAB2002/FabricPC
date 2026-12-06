@@ -5,12 +5,14 @@ family (same dataset and model) share a graph so the algorithms can be
 compared on equal footing. Row ids look like ``mnist-mlp-spc``.
 """
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Callable, Dict, List, Mapping, Optional, Tuple
 
 import jax
 import optax
 
+from fabricpc.bench.expected import EXPECTED, allowed_miss
+from fabricpc.bench.expected import SOURCE as EXPECTED_SOURCE
 from fabricpc.bench.bpe import tinyshakespeare_bpe_transformer_family
 from fabricpc.bench.cifar100 import cifar100_vgg5_family
 from fabricpc.bench.deep import fcresnet_depth_family
@@ -224,15 +226,6 @@ def _flat_image_loaders(
     return build
 
 
-# Mean test accuracy from our first full runs: 5 seeds x 20 epochs on a
-# Colab T4, 2026-09-23. These are our own numbers, not pcx's.
-_MLP_STAGE1_SOURCE = "Team 16 first full run, Colab T4, 5 seeds x 20 epochs, 2026-09-23"
-_MLP_STAGE1_ACCURACY = {
-    "mnist": {"spc": 0.9818, "epc": 0.9815, "backprop": 0.9816},
-    "fashionmnist": {"spc": 0.8840, "epc": 0.8881, "backprop": 0.8888},
-}
-
-
 def _mlp_family(dataset: str) -> Dict[str, BenchmarkRow]:
     """The 784-256-64-10 MLP on a flattened-image dataset, three algorithms."""
     rows = {}
@@ -251,11 +244,6 @@ def _mlp_family(dataset: str) -> Dict[str, BenchmarkRow]:
             train_config={"num_epochs": 20},
             batch_size=batch_size,
             rate_control=_safety_net(algo),
-            reference=Reference(
-                metric="accuracy",
-                value=_MLP_STAGE1_ACCURACY[dataset][algo],
-                source=_MLP_STAGE1_SOURCE,
-            ),
         )
     return rows
 
@@ -729,6 +717,17 @@ ROWS.update(_hopfield_family())
 ROWS.update(_deep_convnet_families())
 ROWS.update(fcresnet_depth_family())
 ROWS.update(_continual_family())
+for _row_id, (_metric, _value, _se) in EXPECTED.items():
+    # Expected scores from full runs (fabricpc.bench.expected).
+    ROWS[_row_id] = replace(
+        ROWS[_row_id],
+        reference=Reference(
+            metric=_metric,
+            value=_value,
+            source=EXPECTED_SOURCE,
+            floor=allowed_miss(_metric, _se),
+        ),
+    )
 
 
 @dataclass(frozen=True)
