@@ -411,7 +411,16 @@ def _rebuild_compare(path: Path, out_root: Path, done) -> bool:
             family = COMPARISONS.get(data["comparison"])
             if family is None or not set(family.rows) <= done:
                 return False
-            compare_family(out_root, family, metric=data.get("metric", family.metric))
+            # Keep the margin the comparison was made with: None in the
+            # file means the equivalence test was off (0 here), no key
+            # means an older file (the metric's default).
+            margin = data.get("equivalence_margin", "absent")
+            compare_family(
+                out_root,
+                family,
+                metric=data.get("metric", family.metric),
+                margin=None if margin == "absent" else (margin or 0),
+            )
             return True
         if "row_a" in data and "row_b" in data:
             if not {data["row_a"], data["row_b"]} <= done:

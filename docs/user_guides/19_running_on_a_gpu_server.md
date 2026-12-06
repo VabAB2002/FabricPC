@@ -155,6 +155,8 @@ Keep the same `--out` folder and the same plan. Changing a job's `epochs` means 
 
 Resume on the **same commit and the same kind of GPU**. Every trial records both, and a resume that would add trials from another commit or card to a row stops with a message and changes nothing (a row's mean and step time should describe one piece of code on one card). To carry on after a code change or on a different card, use a new `--out`. The row's `manifest.json` keeps describing the first run; each restart is added to its `resumes` list.
 
+Only one run writes a row's folder at a time. If the old queue is still alive when you start it again (a second terminal, a session you thought had ended), the new one stops with `another run (process N) is writing ...` and changes nothing; stop the old one or wait for it. A rehearsal and a real run also refuse to share an `--out`: rehearse into its own folder.
+
 With `zoo` on, a finished trial whose saved weights are missing is trained again, so keep the zoo next to the results until the campaign is done.
 
 To stop a hung trial from holding the queue forever, set a time limit per trial, well above the longest trial you expect: `export FABRICPC_BENCH_TRIAL_TIMEOUT_S=14400` (4 hours). A trial that passes it is stopped and recorded as failed; the queue moves on, and the next resume tries it again.

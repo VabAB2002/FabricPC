@@ -72,6 +72,7 @@ from fabricpc.bench.manifest import (
 from fabricpc.bench.compare import compare_family
 from fabricpc.bench.refresh import refresh_results
 from fabricpc.bench.registry import COMPARISONS, PRESETS, ROWS
+from fabricpc.bench.lock import LockHeld, row_lock
 from fabricpc.bench.numfmt import fmt_num
 from fabricpc.bench.runner import (
     finished_trial,
@@ -816,22 +817,29 @@ def _run_one_row(row, args, command) -> int:
             file=sys.stderr,
         )
         return 2
-    failed, summary = _run_row(
-        row,
-        args.out,
-        n_trials=n_trials,
-        epochs=args.epochs,
-        warmup=args.warmup,
-        timed=args.timed,
-        command=command,
-        resume=args.resume,
-        zoo=args.zoo,
-        in_process=args.in_process,
-        curve_batches=args.curve_batches,
-        diagnostics=not args.no_diagnostics,
-        max_eval_batches=args.max_eval_batches,
-        max_train_steps=args.max_train_steps,
-    )
+    try:
+        # One writer per row folder: a second run would clear and rewrite
+        # this one's trial files.
+        with row_lock(args.out, row.id):
+            failed, summary = _run_row(
+                row,
+                args.out,
+                n_trials=n_trials,
+                epochs=args.epochs,
+                warmup=args.warmup,
+                timed=args.timed,
+                command=command,
+                resume=args.resume,
+                zoo=args.zoo,
+                in_process=args.in_process,
+                curve_batches=args.curve_batches,
+                diagnostics=not args.no_diagnostics,
+                max_eval_batches=args.max_eval_batches,
+                max_train_steps=args.max_train_steps,
+            )
+    except LockHeld as e:
+        print(f"{row.id}: {e}. Nothing was changed.", file=sys.stderr)
+        return 2
     band_failed = summary is not None and summary.band["status"] == "fail"
     return 1 if failed or band_failed else 0
 

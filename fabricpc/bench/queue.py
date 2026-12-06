@@ -191,7 +191,7 @@ def _all_trials_finished(job: Job, out, extra_argv: Sequence[str] = ()) -> bool:
 class _Status:
     """The status file, kept in memory and rewritten on every change."""
 
-    def __init__(self, plan: Plan, out, plan_path, only):
+    def __init__(self, plan: Plan, out, plan_path, only, rehearsal: bool = False):
         self.path = Path(out) / STATUS_FILE
         restarts = 0
         try:
@@ -203,6 +203,9 @@ class _Status:
             "plan_name": plan.name,
             "out": str(out),
             "state": "running",
+            # A rehearsal's trials are a few steps long; they must never
+            # sit in a folder of real results, or the other way round.
+            "rehearsal": bool(rehearsal),
             "git_sha": _git_sha(),
             "device": _device(),
             "host": socket.gethostname(),
@@ -315,6 +318,7 @@ def run_queue(
     warmup: Optional[int] = None,
     timed: Optional[int] = None,
     extra_argv: Sequence[str] = (),
+    rehearse: bool = False,
 ) -> int:
     """Run the plan's jobs in order. Returns 0 if every selected job is ok.
 
@@ -323,7 +327,7 @@ def run_queue(
     interrupted, saves the status and is raised again.
     """
     only = list(only or [])
-    status = _Status(plan, out, plan_path, only)
+    status = _Status(plan, out, plan_path, only, rehearsal=rehearse)
     status.write()
     argv_opts = {
         "in_process": in_process,
@@ -442,6 +446,29 @@ def plan_warnings(plan: Plan) -> List[str]:
                 "no pass/fail verdict"
             )
     return warnings
+
+
+def _mixes_rehearsal(out, rehearse: bool) -> Optional[str]:
+    """Why this run may not use ``out``, or None when it may.
+
+    The folder's status file says whether it holds a rehearsal. A folder
+    without one (new, or written before this was recorded) is accepted.
+    """
+    try:
+        was = json.loads((Path(out) / STATUS_FILE).read_text()).get("rehearsal")
+    except (OSError, ValueError):
+        return None
+    if was is None or bool(was) == bool(rehearse):
+        return None
+    if rehearse:
+        return (
+            f"{out} holds real results; a rehearsal would mix a-few-step "
+            "trials into them. Rehearse into its own --out."
+        )
+    return (
+        f"{out} holds a rehearsal; a real run there would count its "
+        "a-few-step trials as finished. Use another --out."
+    )
 
 
 def rehearsal(plan: Plan) -> Plan:
@@ -565,6 +592,10 @@ def cli(argv: Sequence[str], run_main: RunMain) -> int:
         extra_argv = REHEARSE_ARGV
         warmup = 1 if warmup is None else warmup
         timed = 1 if timed is None else timed
+    mixed = _mixes_rehearsal(args.out, args.rehearse)
+    if mixed:
+        print(f"queue: {mixed}", file=sys.stderr)
+        return 2
     only = _split_only(args.only)
     missing = [i for i in only if i not in {j.id for j in plan.jobs}]
     if missing:
@@ -578,6 +609,7 @@ def cli(argv: Sequence[str], run_main: RunMain) -> int:
             only=only,
             continue_on_failure=args.continue_on_failure,
             plan_path=args.plan,
+            rehearse=args.rehearse,
             in_process=args.in_process,
             warmup=warmup,
             timed=timed,
