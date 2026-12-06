@@ -380,6 +380,7 @@ def run(
         "anchor_steps": ANCHOR_STEPS,
         "trials": trials,
         "seeds": seeds,
+        "n_batches": int(n_batches),
         "loops": {
             name: combine([loops_of_seed[name] for loops_of_seed in per_seed])
             for name in per_seed[0]
@@ -398,8 +399,25 @@ def _pm(row: dict, name: str) -> str:
     return text
 
 
+def _how_to_read(report) -> List[str]:
+    """The limits of the study, said on the page itself."""
+    n_batches = report.get("n_batches")
+    batches = f"same {n_batches} test batches" if n_batches else "same test batches"
+    return [
+        "How to read this:",
+        "",
+        f"- A setting is judged to land, and its accuracy is scored, on the {batches}. "
+        "Nothing is tuned on them, but a setting that only just lands here may "
+        "not land on other images.",
+        "- Every seed's weights are trained with sPC on the loop visited twice "
+        "(unroll 2), so the unroll 2 settings are measured on the graph the "
+        "weights were trained on and the other settings are not.",
+        "",
+    ]
+
+
 def render(report) -> str:
-    lines = []
+    lines = _how_to_read(report)
     n = report.get("trials", 1)
     for loop_name, data in report["loops"].items():
         anchor = data["anchor_energy"]

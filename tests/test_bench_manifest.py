@@ -126,3 +126,48 @@ def test_a_speed_test_that_breaks_is_recorded_as_missing(tmp_path, monkeypatch):
     monkeypatch.setattr(manifest, "speed_test_ms", broken)
     path = write_manifest(tmp_path, ROWS["mnist-mlp-spc"], seeds=[0], command=[])
     assert json.loads(path.read_text())["speed_test_ms"] is None
+
+
+def test_manifest_records_the_settings_that_change_how_jax_compiles(
+    tmp_path, monkeypatch
+):
+    # Two runs of one row on one card can still differ in speed and memory
+    # by these alone, so a result has to say which it ran with.
+    monkeypatch.setenv("XLA_PYTHON_CLIENT_PREALLOCATE", "false")
+    monkeypatch.setenv("JAX_PLATFORMS", "cpu")
+    monkeypatch.setenv("FABRICPC_BENCH_TRIAL_TIMEOUT_S", "7200")
+    monkeypatch.setenv("HOME_SECRET_TOKEN", "do-not-record")
+    row = ROWS["mnist-mlp-spc"]
+    m = json.loads(write_manifest(tmp_path, row, seeds=[0], command=[]).read_text())
+
+    env = m["environment"]
+    assert env["XLA_PYTHON_CLIENT_PREALLOCATE"] == "false"
+    assert env["JAX_PLATFORMS"] == "cpu"
+    assert env["FABRICPC_BENCH_TRIAL_TIMEOUT_S"] == "7200"
+    assert "HOME_SECRET_TOKEN" not in env
+    assert list(env) == sorted(env)
+    assert m["jax_enable_x64"] is bool(jax.config.jax_enable_x64)
+
+
+def test_only_known_kinds_of_setting_are_recorded():
+    from fabricpc.bench.manifest import recorded_environment
+
+    got = recorded_environment(
+        {
+            "XLA_FLAGS": "--xla_gpu_autotune_level=1",
+            "JAX_ENABLE_X64": "0",
+            "CUDA_VISIBLE_DEVICES": "0",
+            "TF_CPP_MIN_LOG_LEVEL": "3",
+            "FABRICPC_BENCH_ROWS": "my_rows",
+            "PATH": "/usr/bin",
+            "AWS_SECRET_ACCESS_KEY": "x",
+            "JAXTYPING_DISABLE": "1",
+        }
+    )
+    assert set(got) == {
+        "XLA_FLAGS",
+        "JAX_ENABLE_X64",
+        "CUDA_VISIBLE_DEVICES",
+        "TF_CPP_MIN_LOG_LEVEL",
+        "FABRICPC_BENCH_ROWS",
+    }

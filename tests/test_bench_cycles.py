@@ -236,3 +236,26 @@ def test_resume_does_not_keep_a_seed_run_with_other_settings(
     seen = []
     _run(tmp_path, rng_key, trials=1, resume=True, seeds_seen=seen)
     assert seen == [0]
+
+
+def test_the_page_says_what_its_numbers_cannot_show():
+    # Two limits a reader would otherwise have to find in the code.
+    report = {
+        "trials": 1,
+        "anchor_steps": cycles.ANCHOR_STEPS,
+        "tol": cycles.TOL,
+        "n_batches": 5,
+        "loops": {
+            "loop2": {
+                "anchor_energy": 1.0,
+                "rows": [],
+                "cheapest_landing": {"unroll": None},
+            }
+        },
+    }
+    page = cycles.render(report)
+    assert "How to read this" in page
+    # the settings are picked and scored on the same test batches
+    assert "same 5 test batches" in page
+    # the weights were trained on the loop visited twice
+    assert "unroll 2" in page

@@ -105,7 +105,11 @@ def _parser() -> argparse.ArgumentParser:
     p.add_argument("--dry-run", action="store_true", help="show the row, do not train")
     p.add_argument("--out", default="results", help="where result files go")
     p.add_argument(
-        "--trials", type=int, help="how many seeds to run (overrides --preset)"
+        "--trials",
+        "--seeds",
+        dest="trials",
+        type=int,
+        help="how many seeds to run (overrides --preset); --seeds is the same flag",
     )
     p.add_argument(
         "--preset",

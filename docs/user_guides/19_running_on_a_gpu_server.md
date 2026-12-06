@@ -17,18 +17,18 @@ In JupyterHub: **File → New → Terminal**. Everything below is typed there, n
 
 ## 2. Get the code
 
-The benchmark suite (`fabricpc/bench`) is not on `main` yet. It lives on the `vishal/bench-next` branch, so clone that branch, not the default one, and check out the exact commit the person who wrote the plan gives you, so every result comes from the same code:
+The benchmark suite (`fabricpc/bench`) is not on `main` yet. It lives on the `vishal/bench-full` branch, so clone that branch, not the default one, and check out the exact commit the person who wrote the plan gives you, so every result comes from the same code:
 
 ```bash
 cd ~
-git clone -b vishal/bench-next https://github.com/VabAB2002/FabricPC.git
+git clone -b vishal/bench-full https://github.com/VabAB2002/FabricPC.git
 cd FabricPC
 git checkout <commit>         # the commit you were given
 ls fabricpc/bench/plans/      # should list gpu_campaign.json; if not, you are on the wrong branch
 git log -1 --oneline          # note the commit; every result records it too
 ```
 
-If you already cloned `main`, run `git fetch origin && git checkout vishal/bench-next && git checkout <commit>` inside `FabricPC`. Do not `git pull` while a campaign is running: a restart would then train its remaining trials with different code than the finished ones. Once the suite is merged into `main`, a plain clone works and this step goes back to normal.
+If you already cloned `main`, run `git fetch origin && git checkout vishal/bench-full && git checkout <commit>` inside `FabricPC`. Do not `git pull` while a campaign is running: a restart would then train its remaining trials with different code than the finished ones. Once the suite is merged into `main`, a plain clone works and this step goes back to normal.
 
 ## 3. Make the environment
 
@@ -184,7 +184,7 @@ The weights in each job's `zoo/` add up to about 1 to 5 GB for a whole campaign;
 
 ## Troubleshooting
 
-- **`No module named fabricpc.bench`.** You are on `main`, which does not have the benchmark suite yet. Check out `vishal/bench-next` and the commit you were given (step 2), then reinstall with `pip install -e .`.
+- **`No module named fabricpc.bench`.** You are on `main`, which does not have the benchmark suite yet. Check out `vishal/bench-full` and the commit you were given (step 2), then reinstall with `pip install -e .`.
 - **`jax.devices()` shows only a CPU, or JAX fails to start with `JAX_PLATFORMS=cuda`.** The CUDA wheels did not install or do not match the driver. Reinstall in a fresh `.venv` with the command in step 3.
 - **A trial seems stuck.** Nothing prints while a trial trains. Check `nvidia-smi` (is the GPU busy?) and `ls -lt ~/runs/gpu-campaign/*/*/trial*.json` (when did the last trial finish?).
 - **Out of GPU memory on a shared GPU.** Someone else may be using the card (`nvidia-smi`). Each trial runs in its own process, so one failed trial does not take the others down; restart the queue when the card is free and it resumes.

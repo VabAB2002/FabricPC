@@ -46,7 +46,10 @@ from fabricpc.bench.registry import BenchmarkRow
 #     diverged and diverged_reason; the summary carries n_diverged and
 #     diverged_seeds; a resumed run keeps its first manifest and adds a line
 #     to its "resumes"
-SCHEMA_VERSION = 11
+# 12: the manifest carries environment (the JAX_, XLA_, FABRICPC_ and TF_
+#     variables and CUDA_VISIBLE_DEVICES the run started with) and
+#     jax_enable_x64
+SCHEMA_VERSION = 12
 
 
 def _speed_test() -> Optional[float]:
@@ -142,6 +145,23 @@ def describe_row(row: BenchmarkRow) -> dict:
     }
 
 
+# Variables that change how JAX compiles or what the benchmark does. Only
+# these are copied into a manifest: the rest of the environment is none of a
+# result's business and can hold secrets.
+_RECORDED_PREFIXES = ("JAX_", "XLA_", "FABRICPC_", "TF_")
+_RECORDED_NAMES = ("CUDA_VISIBLE_DEVICES",)
+
+
+def recorded_environment(environ=None) -> dict:
+    """The environment variables a result should say it ran with, by name."""
+    environ = os.environ if environ is None else environ
+    return {
+        name: environ[name]
+        for name in sorted(environ)
+        if name.startswith(_RECORDED_PREFIXES) or name in _RECORDED_NAMES
+    }
+
+
 def build_manifest(row: BenchmarkRow, seeds: List[int], command: List[str]) -> dict:
     return {
         "schema_version": SCHEMA_VERSION,
@@ -169,6 +189,11 @@ def build_manifest(row: BenchmarkRow, seeds: List[int], command: List[str]) -> d
         "default_backend": jax.default_backend(),
         # Until the library ships named flag profiles, record the raw flags.
         "xla_flags": os.environ.get("XLA_FLAGS", ""),
+        # Everything else that changes how JAX compiles or runs (memory
+        # preallocation, the platform, 64-bit floats, the benchmark's own
+        # switches). xla_flags stays above: trend groups runs by it.
+        "environment": recorded_environment(),
+        "jax_enable_x64": bool(jax.config.jax_enable_x64),
         # A fixed matmul timed now; trend divides step times by it.
         "speed_test_ms": _speed_test(),
         "argv0": sys.executable,
