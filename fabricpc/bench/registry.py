@@ -11,8 +11,7 @@ from typing import Callable, Dict, List, Mapping, Optional, Tuple
 import jax
 import optax
 
-from fabricpc.bench.expected import EXPECTED, allowed_miss
-from fabricpc.bench.expected import SOURCE as EXPECTED_SOURCE
+from fabricpc.bench.expected import EXPECTED, allowed_miss, source_for
 from fabricpc.bench.bpe import tinyshakespeare_bpe_transformer_family
 from fabricpc.bench.cifar100 import cifar100_vgg5_family
 from fabricpc.bench.deep import fcresnet_depth_family
@@ -724,7 +723,7 @@ for _row_id, (_metric, _value, _se) in EXPECTED.items():
         reference=Reference(
             metric=_metric,
             value=_value,
-            source=EXPECTED_SOURCE,
+            source=source_for(_row_id),
             floor=allowed_miss(_metric, _se),
         ),
     )

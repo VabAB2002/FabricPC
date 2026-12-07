@@ -29,7 +29,7 @@ and #53 (a nightly CI job).
 
 The outcome: `python -m fabricpc.bench` with 57 rows in 19 families, one process per trial, JSON
 result files with a schema version, paired statistics computed by `fabricpc.experiments`, a band
-against expected scores for nine families, CI checks on every push and every night, and tools for
+against expected scores for ten families, CI checks on every push and every night, and tools for
 long GPU campaigns (queue, probe, doctor, rehearsal, resume, refresh).
 
 ## Design
@@ -77,7 +77,7 @@ The 19 families (`python -m fabricpc.bench list`):
 | `patterns64-hopfield` | `rows_hopfield.py` | `bit_accuracy_p20` | yes |
 | `cifar10-vgg7`, `cifar10-vgg9`, `cifar10-resnet18lean` | `rows_deep_convnets.py` | `accuracy` | no |
 | `mnist-fcresnet8`, `-16`, `-32`, `-64` | `deep.py` | `accuracy` | yes |
-| `mnist-fcresnet128` | `deep.py` | `accuracy` | no |
+| `mnist-fcresnet128` | `deep.py` | `accuracy` | yes |
 | `fashionmnist-continual` | `continual.py` | `mean_accuracy` | yes |
 
 Each family has three rows, so there are 57 rows. A family in its own module is added to `ROWS`
@@ -236,8 +236,8 @@ comparable". A FAIL makes the command exit non-zero. Every verdict says the rule
 maintainers' sign-off.
 
 Expected scores are in `fabricpc/bench/expected.py`: the mean and SE of each row's headline metric
-from a full 10-seed run (T4 GPU, commit 4a3ba05, 2026-12-06), for the nine families marked "yes"
-above. The floor is `allowed_miss(metric, se)`: the metric's own floor (0.005 for accuracy-like
+from a full 10-seed run on a T4 GPU (commit 4a3ba05, 2026-12-06; `mnist-fcresnet128` a day later on
+commit b9ec989, see `SOURCES`), for the ten families marked "yes" above. The floor is `allowed_miss(metric, se)`: the metric's own floor (0.005 for accuracy-like
 metrics, 0.0005 for `reconstruction_mse`) or two SE of the reference run, whichever is larger,
 because the reference mean is itself uncertain. These are the suite's own numbers: they say the
 code still does what it did, not how good a method is.
@@ -271,8 +271,8 @@ every job folder and writes `report.md`. Flags: `--only`, `--continue-on-failure
 for 3 training steps, 2 seeds, 2 test batches).
 
 Plans ship as package data (`pyproject.toml`, `[tool.setuptools.package-data]`):
-`fabricpc/bench/plans/gpu_campaign.json`, `final_round.json` (what is left after the nine small
-families), and `gpu_deep_vgg.json` (VGG-7/9, with short sPC probes first).
+`fabricpc/bench/plans/gpu_campaign.json`, `final_round.json` (what was left after the first nine
+small families), and `gpu_deep_vgg.json` (VGG-7/9, with short sPC probes first).
 
 `probe` builds a row, times a few steps and evaluation batches with the same code a trial uses,
 counts two compiles per seed, adds the diagnostics and safety-net probes, and multiplies out the
@@ -553,11 +553,11 @@ with its manifest, read through `report`.
 
 ## Known limits and open questions
 
-- **Expected scores for nine families only.** `mnist-mlp`, `fashionmnist-mlp`, `mnist-autoencoder`,
-  `patterns64-hopfield`, `fashionmnist-continual` and `mnist-fcresnet8` to `-64` have them. The
+- **Expected scores for ten families only.** `mnist-mlp`, `fashionmnist-mlp`, `mnist-autoencoder`,
+  `patterns64-hopfield`, `fashionmnist-continual` and `mnist-fcresnet8` to `-128` have them. The
   larger families (`cifar10-vgg5`, `cifar100-vgg5`, `tinyimagenet-vgg5`, both transformer families,
-  `cifar10-resnet18`, `cifar10-resnet18lean`, `cifar10-vgg7`, `cifar10-vgg9`) and
-  `mnist-fcresnet128` have rows but no expected score, so they get no verdict until a full run sets
+  `cifar10-resnet18`, `cifar10-resnet18lean`, `cifar10-vgg7`, `cifar10-vgg9`)
+  have rows but no expected score, so they get no verdict until a full run sets
   one. `fabricpc/bench/plans/final_round.json` and `gpu_deep_vgg.json` list that work.
 - **Depth.** The rows past 100 layers are the fully connected MNIST ResNets, up to 128 blocks. There
   is no convolutional or transformer row deeper than 100 layers yet.

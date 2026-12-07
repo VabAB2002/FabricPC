@@ -12,7 +12,8 @@ mean and SE from its ``summary.json``.
 
 from typing import Dict, Tuple
 
-# Commit 4a3ba05, Colab Tesla T4, JAX 0.10.2, 10 seeds per row.
+# Commit 4a3ba05, Colab Tesla T4, JAX 0.10.2, 10 seeds per row. A row that
+# ran later, on another commit, is listed in SOURCES below.
 SOURCE = "Team 16 full run, Colab T4, 10 seeds, 2026-12-06 (commit 4a3ba05)"
 
 # Smallest allowed miss, by metric, before the reference run's own noise is
@@ -50,7 +51,23 @@ EXPECTED: Dict[str, Tuple[str, float, float]] = {
     "mnist-fcresnet64-spc": ("accuracy", 0.829850, 0.00338),
     "mnist-fcresnet64-epc": ("accuracy", 0.882950, 0.00216),
     "mnist-fcresnet64-backprop": ("accuracy", 0.921780, 0.00136),
+    "mnist-fcresnet128-spc": ("accuracy", 0.816000, 0.00328),
+    "mnist-fcresnet128-epc": ("accuracy", 0.866070, 0.00330),
+    "mnist-fcresnet128-backprop": ("accuracy", 0.906580, 0.00207),
 }
+
+# Rows whose full run was not the one SOURCE names.
+_RUN_128 = "Team 16 full run, Colab T4, 10 seeds, 2026-12-07 (commit b9ec989)"
+SOURCES: Dict[str, str] = {
+    "mnist-fcresnet128-spc": _RUN_128,
+    "mnist-fcresnet128-epc": _RUN_128,
+    "mnist-fcresnet128-backprop": _RUN_128,
+}
+
+
+def source_for(row_id: str) -> str:
+    """The run a row's expected score came from."""
+    return SOURCES.get(row_id, SOURCE)
 
 
 def allowed_miss(metric: str, se: float) -> float:

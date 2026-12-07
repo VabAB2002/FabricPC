@@ -3,7 +3,7 @@
 import pytest
 
 from fabricpc.bench.band import check_band
-from fabricpc.bench.expected import EXPECTED, SOURCE
+from fabricpc.bench.expected import EXPECTED, SOURCE, SOURCES, source_for
 from fabricpc.bench.registry import COMPARISONS, ROWS
 from fabricpc.bench.summary import RowSummary
 
@@ -17,6 +17,7 @@ FAMILIES = [
     "mnist-fcresnet16",
     "mnist-fcresnet32",
     "mnist-fcresnet64",
+    "mnist-fcresnet128",
 ]
 
 
@@ -26,7 +27,7 @@ def test_every_row_of_a_finished_family_has_an_expected_score(family):
         ref = ROWS[row_id].reference
         assert ref is not None, row_id
         assert ref.metric == ROWS[row_id].metric
-        assert ref.source == SOURCE
+        assert ref.source == source_for(row_id)
 
 
 def test_expected_scores_are_only_for_rows_that_exist():
@@ -35,8 +36,18 @@ def test_expected_scores_are_only_for_rows_that_exist():
 
 
 def test_a_family_that_has_not_had_a_full_run_has_no_expected_score():
-    assert ROWS["mnist-fcresnet128-spc"].reference is None
     assert ROWS["cifar10-vgg5-spc"].reference is None
+    assert ROWS["cifar10-resnet18-spc"].reference is None
+
+
+def test_each_expected_score_names_the_run_it_came_from():
+    # The 128-layer family ran a day later on a newer commit than the rest.
+    assert source_for("mnist-mlp-spc") == SOURCE
+    assert "4a3ba05" in source_for("mnist-fcresnet64-epc")
+    for algo in ("spc", "epc", "backprop"):
+        late = source_for(f"mnist-fcresnet128-{algo}")
+        assert "b9ec989" in late and "2026-12-07" in late
+    assert set(SOURCES) <= set(EXPECTED)
 
 
 @pytest.mark.parametrize("row_id", sorted(EXPECTED))
